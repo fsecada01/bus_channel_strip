@@ -83,74 +83,169 @@ pub fn design_halfband_kaiser_taps<const N: usize>(beta: f32) -> [f32; N] {
     coeffs
 }
 
-/// Single halfband FIR stage: holds a circular delay line over `N`
-/// samples at the filter's operating rate (the higher of the two rates the
-/// stage bridges).
-#[derive(Clone)]
-pub struct HalfbandFir<const N: usize = HB_NUM_TAPS> {
-    delay: [f32; N],
-    pos: usize,
+/// `M` = nonzero FIR-phase taps, `H` = `M / 2` = unique (symmetry-folded) taps.
+/// A halfband of `N = 4H - 1` taps has `M = 2H` taps on the even polyphase phase.
+const STD_H: usize = (HB_NUM_TAPS + 1) / 4;
+const STEEP_H: usize = (STEEP_HB_NUM_TAPS + 1) / 4;
+type StdStage = HalfbandFir<{ 2 * STD_H }, STD_H, { 4 * STD_H }>;
+type SteepStage = HalfbandFir<{ 2 * STEEP_H }, STEEP_H, { 4 * STEEP_H }>;
+
+/// Compact polyphase form of a dense halfband FIR of `N = 4H - 1` taps (centre index odd).
+///
+/// A halfband has zeros at every second tap except the centre, so splitting `h` into its even
+/// (`h[2j]`) and odd (`h[2j + 1]`) polyphase phases leaves a symmetric `2H`-tap FIR on the even
+/// phase (stored folded: only the first `H` taps) and a single nonzero tap — the centre — on
+/// the odd phase, which is a pure delay. See
+/// `research_oversampler-simd-validation_2026-11-28.md` §1.
+#[derive(Clone, Copy)]
+pub struct HbKernel<const H: usize> {
+    /// `h[2j]` for `j < H`; the other half mirrors it (linear phase).
+    half: [f32; H],
+    /// Centre tap `h[(N - 1) / 2]` (≈ 0.5), the only nonzero odd-phase tap.
+    centre: f32,
 }
 
-impl<const N: usize> HalfbandFir<N> {
-    pub fn new() -> Self {
+impl<const H: usize> HbKernel<H> {
+    const fn zeroed() -> Self {
         Self {
-            delay: [0.0; N],
+            half: [0.0; H],
+            centre: 0.0,
+        }
+    }
+
+    /// Build from the dense coefficients produced by [`design_halfband_kaiser_taps`].
+    fn from_dense<const N: usize>(dense: &[f32; N]) -> Self {
+        const { assert!(N == 4 * H - 1) };
+        let mut half = [0.0_f32; H];
+        for (j, c) in half.iter_mut().enumerate() {
+            *c = dense[2 * j];
+        }
+        Self {
+            half,
+            centre: dense[(N - 1) / 2],
+        }
+    }
+}
+
+/// Symmetry-folded dot product of the newest-first window `w` (length `2H`) with the
+/// symmetric FIR whose first half is `half`: `Σ half[j] · (w[j] + w[2H-1-j])`.
+///
+/// Eight independent accumulators break the single FP-add dependency chain (the root cause of
+/// the old kernel's cost) and let LLVM emit SIMD code on the baseline x86-64 target. Float
+/// results differ from a sequential sum at the 1e-7 level.
+#[inline]
+fn fold_dot<const H: usize>(w: &[f32], half: &[f32; H]) -> f32 {
+    // Wider lanes only pay off once there are enough taps to fill them.
+    if H >= 16 {
+        fold_dot_lanes::<H, 8>(w, half)
+    } else {
+        fold_dot_lanes::<H, 4>(w, half)
+    }
+}
+
+#[inline(always)]
+fn fold_dot_lanes<const H: usize, const LANES: usize>(w: &[f32], half: &[f32; H]) -> f32 {
+    let (a, b) = w.split_at(H);
+    let mut pre = [0.0_f32; H];
+    for ((p, &x), &y) in pre.iter_mut().zip(a).zip(b.iter().rev()) {
+        *p = x + y;
+    }
+
+    let mut acc = [0.0_f32; LANES];
+    let (h_chunks, h_tail) = half.as_chunks::<LANES>();
+    let (p_chunks, p_tail) = pre.as_chunks::<LANES>();
+    for (hc, pc) in h_chunks.iter().zip(p_chunks) {
+        // Indexed on purpose: this form vectorizes ~30% better than an iterator zip here.
+        #[allow(clippy::needless_range_loop)]
+        for l in 0..LANES {
+            acc[l] += hc[l] * pc[l];
+        }
+    }
+    for (l, (&h, &p)) in h_tail.iter().zip(p_tail).enumerate() {
+        acc[l] += h * p;
+    }
+    // Pairwise tree reduction.
+    let mut n = LANES;
+    while n > 1 {
+        n /= 2;
+        for i in 0..n {
+            acc[i] += acc[i + n];
+        }
+    }
+    acc[0]
+}
+
+/// Single polyphase halfband stage. Runs at the *lower* of the two rates it bridges and
+/// evaluates only the nonzero taps (≈ 1/8 of the dense convolve work for upsampling).
+///
+/// History is a double-write buffer: every sample is stored at `pos` and `pos + M`, so the
+/// newest `M` samples are always the contiguous slice `hist[pos..pos + M]` (newest first)
+/// with no per-tap wrap test.
+#[derive(Clone)]
+pub struct HalfbandFir<const M: usize, const H: usize, const BUF: usize> {
+    hist: [f32; BUF],
+    pos: usize,
+    /// Downsample only: the odd-phase input delayed by `H` samples (the centre-tap path).
+    delay_b: [f32; H],
+    pos_b: usize,
+}
+
+impl<const M: usize, const H: usize, const BUF: usize> HalfbandFir<M, H, BUF> {
+    pub fn new() -> Self {
+        const { assert!(M == 2 * H && BUF == 2 * M) };
+        Self {
+            hist: [0.0; BUF],
             pos: 0,
+            delay_b: [0.0; H],
+            pos_b: 0,
         }
     }
 
     pub fn reset(&mut self) {
-        self.delay = [0.0; N];
+        self.hist = [0.0; BUF];
         self.pos = 0;
+        self.delay_b = [0.0; H];
+        self.pos_b = 0;
     }
 
     #[inline]
-    fn convolve(&self, coeffs: &[f32; N]) -> f32 {
-        let mut sum = 0.0_f32;
-        let mut read = self.pos;
-        for k in 0..N {
-            sum += coeffs[k] * self.delay[read];
-            read = if read == 0 { N - 1 } else { read - 1 };
-        }
-        sum
+    fn push(&mut self, x: f32) {
+        self.pos = if self.pos == 0 { M - 1 } else { self.pos - 1 };
+        self.hist[self.pos] = x;
+        self.hist[self.pos + M] = x;
     }
 
+    /// 2× upsample of one input sample → two output samples (even phase, odd phase).
+    /// Equivalent to zero-stuff + dense FIR + ×2 gain, but only the nonzero taps are touched.
     #[inline]
-    fn advance(&mut self) {
-        self.pos = if self.pos + 1 == N { 0 } else { self.pos + 1 };
+    pub fn upsample_2x(&mut self, x: f32, k: &HbKernel<H>) -> (f32, f32) {
+        self.push(x);
+        let w = &self.hist[self.pos..self.pos + M];
+        let y0 = fold_dot(w, &k.half) * 2.0;
+        // Odd phase: only the centre tap is nonzero → the input delayed by H - 1 samples.
+        let y1 = (k.centre * w[H - 1]) * 2.0;
+        (y0, y1)
     }
 
-    /// 2× upsample of one input sample → two output samples.
-    /// Zero-stuff + FIR filter + ×2 gain compensation for the zero-stuff energy loss.
+    /// 2× downsample of two input samples (`y0` older, `y1` newer) → one output sample.
     #[inline]
-    pub fn upsample_2x(&mut self, x: f32, coeffs: &[f32; N]) -> (f32, f32) {
-        self.delay[self.pos] = x;
-        let y0 = self.convolve(coeffs);
-        self.advance();
-
-        self.delay[self.pos] = 0.0;
-        let y1 = self.convolve(coeffs);
-        self.advance();
-
-        (y0 * 2.0, y1 * 2.0)
-    }
-
-    /// 2× downsample of two input samples → one output sample.
-    #[inline]
-    pub fn downsample_2x(&mut self, y0: f32, y1: f32, coeffs: &[f32; N]) -> f32 {
-        self.delay[self.pos] = y0;
-        let x = self.convolve(coeffs);
-        self.advance();
-
-        self.delay[self.pos] = y1;
-        self.advance();
-
-        x
+    pub fn downsample_2x(&mut self, y0: f32, y1: f32, k: &HbKernel<H>) -> f32 {
+        self.push(y0);
+        let w = &self.hist[self.pos..self.pos + M];
+        let even = fold_dot(w, &k.half);
+        // `delay_b[pos_b]` holds the odd-phase input from H calls ago (the centre-tap path).
+        let out = even + k.centre * self.delay_b[self.pos_b];
+        self.delay_b[self.pos_b] = y1;
+        self.pos_b = if self.pos_b + 1 == H {
+            0
+        } else {
+            self.pos_b + 1
+        };
+        out
     }
 }
 
-impl<const N: usize> Default for HalfbandFir<N> {
+impl<const M: usize, const H: usize, const BUF: usize> Default for HalfbandFir<M, H, BUF> {
     fn default() -> Self {
         Self::new()
     }
@@ -165,15 +260,15 @@ pub struct Oversampler {
     /// is sized to this instead of the global `MAX_OS_STAGES` ceiling.
     max_factor: usize,
     num_stages: usize,
-    hb_coeffs: [f32; HB_NUM_TAPS],
-    up_stages: [HalfbandFir; MAX_OS_STAGES],
-    down_stages: [HalfbandFir; MAX_OS_STAGES],
+    hb_kernel: HbKernel<STD_H>,
+    up_stages: [StdStage; MAX_OS_STAGES],
+    down_stages: [StdStage; MAX_OS_STAGES],
     /// When set, `steep_up`/`steep_down` replace `up_stages[0]`/`down_stages[0]`.
     steep_first_stage: bool,
     /// All zeros unless `steep_first_stage`.
-    steep_coeffs: [f32; STEEP_HB_NUM_TAPS],
-    steep_up: HalfbandFir<STEEP_HB_NUM_TAPS>,
-    steep_down: HalfbandFir<STEEP_HB_NUM_TAPS>,
+    steep_kernel: HbKernel<STEEP_H>,
+    steep_up: SteepStage,
+    steep_down: SteepStage,
     upsample_buffer: Vec<f32>,
     /// Empty (no allocation) for an `Oversampler` built via
     /// `new_upsample_only` — such an instance must never call `downsample`.
@@ -187,9 +282,9 @@ impl Oversampler {
             factor: 1,
             max_factor,
             num_stages: 0,
-            hb_coeffs: design_halfband_kaiser(8.0),
+            hb_kernel: HbKernel::from_dense(&design_halfband_kaiser(8.0)),
             steep_first_stage: false,
-            steep_coeffs: [0.0; STEEP_HB_NUM_TAPS],
+            steep_kernel: HbKernel::zeroed(),
             steep_up: HalfbandFir::new(),
             steep_down: HalfbandFir::new(),
             up_stages: [
@@ -224,7 +319,9 @@ impl Oversampler {
     pub fn new_steep(max_factor: usize, max_block_size: usize) -> Self {
         let mut os = Self::new_inner(max_factor, max_block_size, true);
         os.steep_first_stage = true;
-        os.steep_coeffs = design_halfband_kaiser_taps(STEEP_HB_BETA);
+        os.steep_kernel = HbKernel::from_dense(&design_halfband_kaiser_taps::<STEEP_HB_NUM_TAPS>(
+            STEEP_HB_BETA,
+        ));
         os
     }
 
@@ -329,9 +426,9 @@ impl Oversampler {
             };
             for i in 0..count {
                 let (y0, y1) = if steep {
-                    self.steep_up.upsample_2x(src[i], &self.steep_coeffs)
+                    self.steep_up.upsample_2x(src[i], &self.steep_kernel)
                 } else {
-                    self.up_stages[stage_idx].upsample_2x(src[i], &self.hb_coeffs)
+                    self.up_stages[stage_idx].upsample_2x(src[i], &self.hb_kernel)
                 };
                 dst[2 * i] = y0;
                 dst[2 * i + 1] = y1;
@@ -374,9 +471,9 @@ impl Oversampler {
             for i in 0..new_count {
                 let (y0, y1) = (src[2 * i], src[2 * i + 1]);
                 dst[i] = if steep {
-                    self.steep_down.downsample_2x(y0, y1, &self.steep_coeffs)
+                    self.steep_down.downsample_2x(y0, y1, &self.steep_kernel)
                 } else {
-                    self.down_stages[stage].downsample_2x(y0, y1, &self.hb_coeffs)
+                    self.down_stages[stage].downsample_2x(y0, y1, &self.hb_kernel)
                 };
             }
             count = new_count;
@@ -394,6 +491,173 @@ impl Oversampler {
     pub fn reset(&mut self) {
         self.reset_stages();
         self.downsample_buffer.fill(0.0);
+    }
+}
+
+/// The pre-polyphase implementation (dense circular-buffer convolution, single accumulator),
+/// kept verbatim as the ground truth the polyphase kernel is tested against.
+#[cfg(test)]
+#[allow(clippy::needless_range_loop)] // verbatim legacy code, deliberately left untouched
+mod reference {
+    use super::*;
+
+    #[derive(Clone, Copy)]
+    pub struct DenseHalfbandFir<const N: usize> {
+        delay: [f32; N],
+        pos: usize,
+    }
+
+    impl<const N: usize> DenseHalfbandFir<N> {
+        pub fn new() -> Self {
+            Self {
+                delay: [0.0; N],
+                pos: 0,
+            }
+        }
+
+        fn convolve(&self, coeffs: &[f32; N]) -> f32 {
+            let mut sum = 0.0_f32;
+            let mut read = self.pos;
+            for k in 0..N {
+                sum += coeffs[k] * self.delay[read];
+                read = if read == 0 { N - 1 } else { read - 1 };
+            }
+            sum
+        }
+
+        fn advance(&mut self) {
+            self.pos = if self.pos + 1 == N { 0 } else { self.pos + 1 };
+        }
+
+        pub fn upsample_2x(&mut self, x: f32, coeffs: &[f32; N]) -> (f32, f32) {
+            self.delay[self.pos] = x;
+            let y0 = self.convolve(coeffs);
+            self.advance();
+
+            self.delay[self.pos] = 0.0;
+            let y1 = self.convolve(coeffs);
+            self.advance();
+
+            (y0 * 2.0, y1 * 2.0)
+        }
+
+        pub fn downsample_2x(&mut self, y0: f32, y1: f32, coeffs: &[f32; N]) -> f32 {
+            self.delay[self.pos] = y0;
+            let x = self.convolve(coeffs);
+            self.advance();
+
+            self.delay[self.pos] = y1;
+            self.advance();
+
+            x
+        }
+    }
+
+    /// Dense upsampling cascade evaluated entirely in f64 (using the same f32-quantised
+    /// coefficients), i.e. the rounding-free ground truth for those coefficients. Lets the tests
+    /// tell "new kernel is wrong" apart from "both f32 kernels carry f32 rounding noise".
+    pub struct TruthUpsampler {
+        stages: Vec<(Vec<f64>, Vec<f64>)>, // (dense coefficients, zero-stuffed history newest-first)
+    }
+
+    impl TruthUpsampler {
+        pub fn new(factor: usize, steep: bool) -> Self {
+            let std: Vec<f64> = design_halfband_kaiser(8.0)
+                .iter()
+                .map(|&c| c as f64)
+                .collect();
+            let steep_c: Vec<f64> = design_halfband_kaiser_taps::<STEEP_HB_NUM_TAPS>(STEEP_HB_BETA)
+                .iter()
+                .map(|&c| c as f64)
+                .collect();
+            let stages = (0..factor.trailing_zeros() as usize)
+                .map(|i| {
+                    let c = if i == 0 && steep { &steep_c } else { &std };
+                    (c.clone(), vec![0.0; c.len()])
+                })
+                .collect();
+            Self { stages }
+        }
+
+        pub fn upsample(&mut self, input: f32) -> Vec<f64> {
+            let mut cur = vec![input as f64];
+            for (coeffs, hist) in &mut self.stages {
+                let mut next = Vec::with_capacity(cur.len() * 2);
+                for &s in &cur {
+                    for v in [s, 0.0] {
+                        hist.rotate_right(1);
+                        hist[0] = v;
+                        let y: f64 = coeffs.iter().zip(hist.iter()).map(|(c, h)| c * h).sum();
+                        next.push(y * 2.0);
+                    }
+                }
+                cur = next;
+            }
+            cur
+        }
+    }
+
+    /// Cascade logic of the old `Oversampler`, using `Vec`s instead of ping-pong buffers.
+    pub struct RefOversampler {
+        num_stages: usize,
+        steep: bool,
+        coeffs: [f32; HB_NUM_TAPS],
+        steep_coeffs: [f32; STEEP_HB_NUM_TAPS],
+        up: [DenseHalfbandFir<HB_NUM_TAPS>; MAX_OS_STAGES],
+        down: [DenseHalfbandFir<HB_NUM_TAPS>; MAX_OS_STAGES],
+        steep_up: DenseHalfbandFir<STEEP_HB_NUM_TAPS>,
+        steep_down: DenseHalfbandFir<STEEP_HB_NUM_TAPS>,
+    }
+
+    impl RefOversampler {
+        pub fn new(factor: usize, steep: bool) -> Self {
+            Self {
+                num_stages: factor.trailing_zeros() as usize,
+                steep,
+                coeffs: design_halfband_kaiser(8.0),
+                steep_coeffs: design_halfband_kaiser_taps(STEEP_HB_BETA),
+                up: [DenseHalfbandFir::new(); MAX_OS_STAGES],
+                down: [DenseHalfbandFir::new(); MAX_OS_STAGES],
+                steep_up: DenseHalfbandFir::new(),
+                steep_down: DenseHalfbandFir::new(),
+            }
+        }
+
+        pub fn upsample(&mut self, input: f32) -> Vec<f32> {
+            let mut cur = vec![input];
+            for stage in 0..self.num_stages {
+                let mut next = Vec::with_capacity(cur.len() * 2);
+                for &s in &cur {
+                    let (a, b) = if stage == 0 && self.steep {
+                        self.steep_up.upsample_2x(s, &self.steep_coeffs)
+                    } else {
+                        self.up[stage].upsample_2x(s, &self.coeffs)
+                    };
+                    next.push(a);
+                    next.push(b);
+                }
+                cur = next;
+            }
+            cur
+        }
+
+        pub fn downsample(&mut self, processed: &[f32]) -> f32 {
+            let mut cur = processed.to_vec();
+            for stage_idx in 0..self.num_stages {
+                let stage = self.num_stages - 1 - stage_idx;
+                let mut next = Vec::with_capacity(cur.len() / 2);
+                for pair in cur.chunks(2) {
+                    next.push(if stage == 0 && self.steep {
+                        self.steep_down
+                            .downsample_2x(pair[0], pair[1], &self.steep_coeffs)
+                    } else {
+                        self.down[stage].downsample_2x(pair[0], pair[1], &self.coeffs)
+                    });
+                }
+                cur = next;
+            }
+            cur[0]
+        }
     }
 }
 
@@ -463,17 +727,24 @@ mod tests {
 
     #[test]
     fn test_halfband_fir_reset_clears_delay_line() {
-        let coeffs = design_halfband_kaiser(8.0);
-        let mut warmed = HalfbandFir::new();
+        let kernel = HbKernel::<STD_H>::from_dense(&design_halfband_kaiser(8.0));
+        let mut warmed = StdStage::new();
         for _ in 0..HB_NUM_TAPS {
-            warmed.upsample_2x(1.0, &coeffs);
+            warmed.upsample_2x(1.0, &kernel);
+            warmed.downsample_2x(1.0, -1.0, &kernel);
         }
         warmed.reset();
 
-        let mut fresh = HalfbandFir::new();
+        let mut fresh = StdStage::new();
         for _ in 0..HB_NUM_TAPS {
-            let a = warmed.upsample_2x(0.3, &coeffs);
-            let b = fresh.upsample_2x(0.3, &coeffs);
+            let a = warmed.upsample_2x(0.3, &kernel);
+            let b = fresh.upsample_2x(0.3, &kernel);
+            assert_eq!(
+                a, b,
+                "reset() should make state identical to a fresh instance"
+            );
+            let a = warmed.downsample_2x(0.3, -0.2, &kernel);
+            let b = fresh.downsample_2x(0.3, -0.2, &kernel);
             assert_eq!(
                 a, b,
                 "reset() should make state identical to a fresh instance"
@@ -659,5 +930,170 @@ mod tests {
         let mut os = Oversampler::new_upsample_only(4, 8);
         let up = os.upsample(0.1, 0).to_vec();
         os.downsample(&up, 0);
+    }
+
+    // ---- Equivalence of the polyphase kernel against the dense reference ----
+
+    /// Deterministic noise in [-1, 1) (LCG; no `rand` dependency).
+    fn noise(seed: &mut u32) -> f32 {
+        *seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (*seed >> 8) as f32 / (1u32 << 23) as f32 - 1.0
+    }
+
+    /// Test signals at the base rate: noise, a log sweep to Nyquist, and sparse impulses.
+    fn test_signals(len: usize) -> Vec<(&'static str, Vec<f32>)> {
+        let mut seed = 0x1234_5678;
+        let noise_sig: Vec<f32> = (0..len).map(|_| noise(&mut seed)).collect();
+        let (f0, f1) = (20.0_f64, 0.499_f64);
+        let sweep: Vec<f32> = {
+            // Normalised frequency sweeps exponentially from ~20 Hz/48k to 0.499 cycles/sample.
+            let (a, b) = (f0 / 48_000.0, f1);
+            let k = (b / a).ln() / len as f64;
+            (0..len)
+                .map(|n| {
+                    let phase = core::f64::consts::TAU * a * (((k * n as f64).exp() - 1.0) / k);
+                    phase.sin() as f32
+                })
+                .collect()
+        };
+        let impulses: Vec<f32> = (0..len)
+            .map(|n| match n % 97 {
+                0 => 1.0,
+                31 => -0.7,
+                _ => 0.0,
+            })
+            .collect();
+        vec![
+            ("noise", noise_sig),
+            ("sweep", sweep),
+            ("impulses", impulses),
+        ]
+    }
+
+    const EQUIV_TOLERANCE: f32 = 1.0e-6;
+
+    #[test]
+    fn test_polyphase_upsample_matches_dense_reference() {
+        for steep in [false, true] {
+            for factor in [2usize, 4, 8, 16] {
+                for (name, sig) in test_signals(3000) {
+                    let mut new = if steep {
+                        Oversampler::new_steep(factor, 1)
+                    } else {
+                        Oversampler::new(factor, 1)
+                    };
+                    new.set_factor(factor);
+                    let mut reference = reference::RefOversampler::new(factor, steep);
+                    let mut truth = reference::TruthUpsampler::new(factor, steep);
+                    let (mut worst, mut new_err, mut ref_err) = (0.0_f32, 0.0_f64, 0.0_f64);
+                    for &x in &sig {
+                        let a = new.upsample(x, 0).to_vec();
+                        let b = reference.upsample(x);
+                        let t = truth.upsample(x);
+                        assert_eq!(a.len(), b.len());
+                        for ((p, q), t) in a.iter().zip(&b).zip(&t) {
+                            worst = worst.max((p - q).abs());
+                            new_err = new_err.max((*p as f64 - t).abs());
+                            ref_err = ref_err.max((*q as f64 - t).abs());
+                        }
+                    }
+                    println!(
+                        "upsample steep={steep} {factor}x {name}: |new-ref|={worst:e} \
+                         |new-truth|={new_err:e} |ref-truth|={ref_err:e}"
+                    );
+                    // The requirement is accuracy: the new kernel must be at least as close to
+                    // the f64 ground truth as the old one is allowed to be (1e-6), and the two
+                    // f32 kernels may differ from each other by their combined rounding noise.
+                    assert!(
+                        new_err < EQUIV_TOLERANCE as f64,
+                        "upsample steep={steep} {factor}x {name}: |new - truth| = {new_err:e}"
+                    );
+                    assert!(
+                        worst < 2.0 * EQUIV_TOLERANCE,
+                        "upsample steep={steep} {factor}x {name}: |new - ref| = {worst:e}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_polyphase_downsample_matches_dense_reference() {
+        // Full-band noise injected directly at the oversampled rate exercises the whole
+        // downsample path independent of the upsample path.
+        for steep in [false, true] {
+            for factor in [2usize, 4, 8, 16] {
+                let mut new = if steep {
+                    Oversampler::new_steep(factor, 1)
+                } else {
+                    Oversampler::new(factor, 1)
+                };
+                new.set_factor(factor);
+                let mut reference = reference::RefOversampler::new(factor, steep);
+                let mut seed = 0xCAFE_F00D;
+                let mut worst = 0.0_f32;
+                for _ in 0..3000 {
+                    let block: Vec<f32> = (0..factor).map(|_| noise(&mut seed)).collect();
+                    let a = new.downsample(&block, 0);
+                    let b = reference.downsample(&block);
+                    worst = worst.max((a - b).abs());
+                }
+                assert!(
+                    worst < EQUIV_TOLERANCE,
+                    "downsample steep={steep} {factor}x: max |new - ref| = {worst:e}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_polyphase_round_trip_matches_dense_reference() {
+        // The way every consumer uses it: upsample, process (here a soft clip), downsample.
+        for steep in [false, true] {
+            for factor in [2usize, 4, 8, 16] {
+                for (name, sig) in test_signals(3000) {
+                    let mut new = if steep {
+                        Oversampler::new_steep(factor, 1)
+                    } else {
+                        Oversampler::new(factor, 1)
+                    };
+                    new.set_factor(factor);
+                    let mut reference = reference::RefOversampler::new(factor, steep);
+                    let mut worst = 0.0_f32;
+                    for &x in &sig {
+                        let mut a = new.upsample(x, 0).to_vec();
+                        let mut b = reference.upsample(x);
+                        a.iter_mut().for_each(|s| *s = (*s * 2.0).tanh());
+                        b.iter_mut().for_each(|s| *s = (*s * 2.0).tanh());
+                        worst = worst.max((new.downsample(&a, 0) - reference.downsample(&b)).abs());
+                    }
+                    assert!(
+                        worst < EQUIV_TOLERANCE,
+                        "round trip steep={steep} {factor}x {name}: max |new - ref| = {worst:e}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_hb_kernel_folding_assumes_symmetric_odd_phase_free_halfband() {
+        // The compact kernel is only valid if the dense design really is symmetric and has
+        // zeros at every second tap except the centre.
+        fn check<const N: usize>(beta: f32) {
+            let h = design_halfband_kaiser_taps::<N>(beta);
+            let centre = (N - 1) / 2;
+            for k in 0..N {
+                assert!(
+                    (h[k] - h[N - 1 - k]).abs() < 1.0e-7,
+                    "N={N} tap {k} not symmetric"
+                );
+                if k != centre && (k as i32 - centre as i32) % 2 == 0 {
+                    assert_eq!(h[k], 0.0, "N={N} tap {k} should be exactly zero");
+                }
+            }
+        }
+        check::<HB_NUM_TAPS>(8.0);
+        check::<STEEP_HB_NUM_TAPS>(STEEP_HB_BETA);
     }
 }
