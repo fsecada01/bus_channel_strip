@@ -1,4 +1,4 @@
-use crate::oversampler::Oversampler;
+use crate::oversampler::{saturation_os_factor, Oversampler};
 use crate::shaping::biquad_coeffs;
 use biquad::{Biquad, DirectForm1, Type};
 use nice_plug::buffer::Buffer;
@@ -161,8 +161,8 @@ impl FetCompressor {
             sc_hp_l: DirectForm1::<f32>::new(flat_hp),
             sc_hp_r: DirectForm1::<f32>::new(flat_hp),
             cached_sc_hp_hz: f32::NAN,
-            sat_os_l: Oversampler::new_at_factor(FET_ALL_BUTTONS_OS_FACTOR, 1),
-            sat_os_r: Oversampler::new_at_factor(FET_ALL_BUTTONS_OS_FACTOR, 1),
+            sat_os_l: Oversampler::new_at_factor(saturation_os_factor(sample_rate), 1),
+            sat_os_r: Oversampler::new_at_factor(saturation_os_factor(sample_rate), 1),
         };
         s.recompute_coefficients(0.2, 250.0, false);
         s
@@ -338,26 +338,23 @@ impl FetCompressor {
         if is_all_buttons {
             let mut scratch_l = [0.0_f32; FET_ALL_BUTTONS_OS_FACTOR];
             let mut scratch_r = [0.0_f32; FET_ALL_BUTTONS_OS_FACTOR];
+            let factor = self.sat_os_l.factor();
             {
                 let up_l = self.sat_os_l.upsample(out_l, 0);
-                for i in 0..FET_ALL_BUTTONS_OS_FACTOR {
+                for i in 0..factor {
                     let x = up_l[i];
                     scratch_l[i] = x + FET_ALL_BUTTONS_SAT * x * x * x.signum();
                 }
             }
-            out_l = self
-                .sat_os_l
-                .downsample(&scratch_l[..FET_ALL_BUTTONS_OS_FACTOR], 0);
+            out_l = self.sat_os_l.downsample(&scratch_l[..factor], 0);
             {
                 let up_r = self.sat_os_r.upsample(out_r, 0);
-                for i in 0..FET_ALL_BUTTONS_OS_FACTOR {
+                for i in 0..factor {
                     let x = up_r[i];
                     scratch_r[i] = x + FET_ALL_BUTTONS_SAT * x * x * x.signum();
                 }
             }
-            out_r = self
-                .sat_os_r
-                .downsample(&scratch_r[..FET_ALL_BUTTONS_OS_FACTOR], 0);
+            out_r = self.sat_os_r.downsample(&scratch_r[..factor], 0);
         }
 
         // Stage 6 — Output makeup gain.
@@ -1278,6 +1275,34 @@ mod tests {
             max_abs < 1.5,
             "All-Buttons saturation blew up: max |out| = {max_abs}"
         );
+    }
+
+    /// ADR-0017: from 88.2 kHz up the All-Buttons saturator oversamples 2x instead of 4x.
+    /// The slice lengths follow the oversampler's own factor, so the stage must stay finite
+    /// and bounded at those rates, and still adds harmonics to a hot signal.
+    #[test]
+    fn test_fet_all_buttons_runs_at_2x_from_88k() {
+        for (sr, factor) in [
+            (44_100.0_f32, 4),
+            (88_200.0, 2),
+            (96_000.0, 2),
+            (192_000.0, 2),
+        ] {
+            let mut fet = FetCompressor::new(sr);
+            assert_eq!(fet.sat_os_l.factor(), factor, "sample rate {sr}");
+            fet.update_parameters(6.0, 0.0, 0.001, 50.0, FetRatio::All, false, 20.0);
+            let mut max_abs = 0.0_f32;
+            for i in 0..4096 {
+                let x = (2.0 * core::f32::consts::PI * 0.17 * i as f32).sin() * 0.7;
+                let (l, r) = fet.process_sample(x, x);
+                assert!(
+                    l.is_finite() && r.is_finite(),
+                    "non-finite at {sr} Hz, i={i}"
+                );
+                max_abs = max_abs.max(l.abs()).max(r.abs());
+            }
+            assert!(max_abs < 1.5, "blew up at {sr} Hz: {max_abs}");
+        }
     }
 
     #[test]

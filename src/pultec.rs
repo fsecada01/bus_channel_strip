@@ -1,5 +1,5 @@
 use crate::detune::{micro_detune_pair, DetuneRng};
-use crate::oversampler::Oversampler;
+use crate::oversampler::{saturation_os_factor, Oversampler};
 use crate::svf::{SvfCoefficients, SvfType, TptSvf};
 use nice_plug::buffer::Buffer;
 use realfft::num_complex::Complex;
@@ -336,7 +336,7 @@ impl PultecEQ {
     pub fn new(sample_rate: f32) -> Self {
         // Oversamplers are used inline (one sample in → one sample out), so
         // `max_block_size = 1` keeps their scratch buffers at 16 samples.
-        let make_os = || Oversampler::new_at_factor(PULTEC_TUBE_OS_FACTOR, 1);
+        let make_os = || Oversampler::new_at_factor(saturation_os_factor(sample_rate), 1);
         let flat = || [TptSvf::flat(), TptSvf::flat()];
 
         let mut detune_rng = DetuneRng::seed_from_entropy();
@@ -687,15 +687,17 @@ impl PultecEQ {
         } else {
             &mut self.tube_os_r
         };
+        let factor;
         {
             let up = os.upsample(s, 0);
             // libm `tanh` on purpose: A/B-measured faster than `shaping::fast_tanh` at this
             // 4-sample call shape (Phase 2, perf/oversampler-polyphase).
-            for i in 0..PULTEC_TUBE_OS_FACTOR {
+            factor = up.len();
+            for i in 0..factor {
                 scratch[i] = up[i].tanh() * scale;
             }
         }
-        os.downsample(&scratch[..PULTEC_TUBE_OS_FACTOR], 0)
+        os.downsample(&scratch[..factor], 0)
     }
 
     /// Process audio buffer through Pultec EQ
@@ -1277,6 +1279,33 @@ mod tests {
             let y = os.downsample(&scratch[..PULTEC_TUBE_OS_FACTOR], 0);
             assert!(y.is_finite(), "non-finite sample {y} at i={i}");
             assert!(y.abs() < 2.0, "implausibly large sample {y} at i={i}");
+        }
+    }
+
+    /// ADR-0017: the tube stage oversamples 4x below 88.2 kHz and 2x from there up, through the
+    /// real `tube_stage` path, and stays finite and bounded under a hot near-Nyquist-ish tone.
+    #[test]
+    fn test_pultec_tube_stage_factor_follows_sample_rate() {
+        for (sr, factor) in [
+            (44_100.0_f32, 4),
+            (88_200.0, 2),
+            (96_000.0, 2),
+            (192_000.0, 2),
+        ] {
+            let mut eq = PultecEQ::new(sr);
+            assert_eq!(eq.tube_os_l.factor(), factor, "sample rate {sr}");
+            eq.update_parameters(
+                100.0, 0.0, 0.67, 100.0, 0.0, 0.5, 8000.0, 0.0, 0.5, 10000.0, 0.0, 1.0,
+            );
+            let mut scratch = [0.0_f32; PULTEC_TUBE_OS_FACTOR];
+            for i in 0..2048 {
+                let x = (2.0 * core::f32::consts::PI * 0.15 * i as f32).sin();
+                let y = eq.tube_stage(x, 0, &mut scratch);
+                assert!(
+                    y.is_finite() && y.abs() < 2.0,
+                    "bad sample {y} at {sr} Hz, i={i}"
+                );
+            }
         }
     }
 

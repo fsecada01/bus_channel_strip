@@ -1,6 +1,6 @@
 use crate::detune::{micro_detune_pair, DetuneRng};
 use crate::hysteresis::HysteresisCell;
-use crate::oversampler::Oversampler;
+use crate::oversampler::{saturation_os_factor, Oversampler};
 use crate::shaping::{biquad_coeffs, fast_tanh, one_pole_coeff};
 use biquad::{Biquad, DirectForm1, Type};
 use nice_plug::buffer::Buffer;
@@ -108,7 +108,7 @@ pub enum TransformerModel {
 
 impl TransformerStage {
     fn new(sample_rate: f32) -> Self {
-        let oversampled_rate = sample_rate * TRANSFORMER_OS_FACTOR as f32;
+        let oversampled_rate = sample_rate * saturation_os_factor(sample_rate) as f32;
         Self {
             saturation_amount: 0.0,
             drive_gain: 1.0,
@@ -159,7 +159,8 @@ impl TransformerStage {
 
             // Oversampled saturation: upsample → hysteresis → pointwise nonlinearity → downsample.
             let up = os.upsample(driven_signal, 0);
-            for i in 0..TRANSFORMER_OS_FACTOR {
+            let factor = up.len();
+            for i in 0..factor {
                 // Bypass still calls through with amount=0 (an exact
                 // passthrough, see HysteresisCell::process) so the cell keeps
                 // tracking the live signal and cannot click on re-engagement.
@@ -172,8 +173,8 @@ impl TransformerStage {
             }
             // Memoryless pass over the whole oversampled block, kept separate from the
             // stateful hysteresis loop above so it vectorizes (see `saturate_block`).
-            saturate_block(up, scratch, self.saturation_amount, model);
-            let saturated = os.downsample(&scratch[..TRANSFORMER_OS_FACTOR], 0);
+            saturate_block(up, &mut scratch[..factor], self.saturation_amount, model);
+            let saturated = os.downsample(&scratch[..factor], 0);
 
             // #22: smoothed harmonic-energy proxy (the saturation stage's
             // contribution above the driven signal) for the GUI saturation meter.
@@ -218,8 +219,8 @@ impl TransformerModule {
 
         // Oversamplers are called once per sample (inline use), so
         // `max_block_size = 1` is sufficient — each upsample/downsample pair
-        // writes into buffer[0..TRANSFORMER_OS_FACTOR].
-        let make_os = || Oversampler::new_at_factor(TRANSFORMER_OS_FACTOR, 1);
+        // writes into buffer[0..factor] (4 below 88.2 kHz, 2 from there up).
+        let make_os = || Oversampler::new_at_factor(saturation_os_factor(sample_rate), 1);
 
         let mut detune_rng = DetuneRng::seed_from_entropy();
         let detune = micro_detune_pair(&mut detune_rng);
@@ -1277,6 +1278,41 @@ mod tests {
             level_after_2200 < 1e-3,
             "expected level to have decayed near zero after 2200 calls, got {level_after_2200}"
         );
+    }
+
+    /// ADR-0017: at 88.2 kHz and above the Transformer's saturation runs at 2x, with the
+    /// hysteresis cell clocked at the matching oversampled rate. Every model must stay finite
+    /// and bounded through the real `process_sample` path.
+    #[test]
+    fn test_transformer_saturation_runs_at_2x_from_88k() {
+        for (sr, factor) in [
+            (44_100.0_f32, 4),
+            (88_200.0, 2),
+            (96_000.0, 2),
+            (192_000.0, 2),
+        ] {
+            assert_eq!(saturation_os_factor(sr), factor, "sample rate {sr}");
+            for model in [
+                TransformerModel::Vintage,
+                TransformerModel::Modern,
+                TransformerModel::British,
+                TransformerModel::American,
+            ] {
+                let mut stage = TransformerStage::new(sr);
+                stage.saturation_amount = 0.8;
+                stage.compression_amount = 0.5;
+                let mut os = Oversampler::new_at_factor(factor, 1);
+                let mut scratch = [0.0_f32; TRANSFORMER_OS_FACTOR];
+                for i in 0..4096 {
+                    let x = 0.8 * (2.0 * core::f32::consts::PI * 0.13 * i as f32).sin();
+                    let y = stage.process_sample(x, model, 0, false, &mut os, &mut scratch);
+                    assert!(
+                        y.is_finite() && y.abs() < 2.0,
+                        "bad sample {y} at {sr} Hz, {model:?}, i={i}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

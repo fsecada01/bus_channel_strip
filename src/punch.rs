@@ -467,6 +467,11 @@ pub struct PunchModule {
     current_transient_activity: f32,
     true_peak_l: TruePeakDetector,
     true_peak_r: TruePeakDetector,
+    /// Whether the true-peak meter runs. It only feeds the editor's readout, so
+    /// the plugin turns it off while the editor is closed (4x up-sample plus
+    /// peak scan per channel per sample, about 6% of the chain). Defaults to on
+    /// so standalone use of the module keeps its metering.
+    true_peak_enabled: bool,
 }
 
 impl PunchModule {
@@ -519,6 +524,7 @@ impl PunchModule {
             current_transient_activity: 0.0,
             true_peak_l: TruePeakDetector::new(sample_rate, Self::MAX_BLOCK_SIZE),
             true_peak_r: TruePeakDetector::new(sample_rate, Self::MAX_BLOCK_SIZE),
+            true_peak_enabled: true,
         }
     }
 
@@ -709,7 +715,9 @@ impl PunchModule {
                 } else {
                     &mut self.true_peak_r
                 };
-                true_peak_detector.process(output, sample_idx);
+                if self.true_peak_enabled {
+                    true_peak_detector.process(output, sample_idx);
+                }
 
                 // SAFETY: sample_ptr is valid and aligned (set above from NIH-plug buffer).
                 unsafe {
@@ -756,6 +764,16 @@ impl PunchModule {
     pub fn reset_true_peak_meter(&mut self) {
         self.true_peak_l.reset();
         self.true_peak_r.reset();
+    }
+
+    /// Enable or disable the true-peak meter. Turning it off clears its history
+    /// and reading, so turning it back on starts from the floor instead of
+    /// from a stale oversampler state.
+    pub fn set_true_peak_enabled(&mut self, enabled: bool) {
+        if self.true_peak_enabled && !enabled {
+            self.reset_true_peak_meter();
+        }
+        self.true_peak_enabled = enabled;
     }
 
     /// Get current gain reduction (0.0 - 1.0) for metering. Used as the
@@ -1083,6 +1101,68 @@ mod tests {
             peak_l > -6.0 && peak_r > -6.0,
             "a near-full-scale sine driven through the clipper should report a \
              true-peak reading close to its ceiling, got L={peak_l} R={peak_r}"
+        );
+    }
+
+    #[test]
+    fn test_true_peak_meter_disabled_leaves_audio_untouched_and_reading_at_floor() {
+        let sr = 44_100.0_f32;
+        let n = 256;
+        let params = |p: &mut PunchModule| {
+            p.update_parameters(
+                -1.0,
+                ClipMode::Hard,
+                0.0,
+                OversamplingFactor::X4,
+                0.0,
+                0.0,
+                5.0,
+                100.0,
+                0.5,
+                0.0,
+                0.0,
+                1.0,
+                20.0,
+            )
+        };
+        let sine: Vec<f32> = (0..n)
+            .map(|i| 0.95 * (core::f32::consts::TAU * 3.0 * i as f32 / n as f32).sin())
+            .collect();
+        let run = |punch: &mut PunchModule| -> Vec<f32> {
+            let mut l = sine.clone();
+            let mut r = sine.clone();
+            let mut buf = Buffer::default();
+            unsafe {
+                buf.set_slices(n, |ss| {
+                    ss.clear();
+                    ss.push(&mut l);
+                    ss.push(&mut r);
+                });
+            }
+            punch.process(&mut buf);
+            l
+        };
+
+        let mut on = PunchModule::new(sr);
+        params(&mut on);
+        let out_on = run(&mut on);
+
+        let mut off = PunchModule::new(sr);
+        params(&mut off);
+        off.set_true_peak_enabled(false);
+        let out_off = run(&mut off);
+
+        assert_eq!(out_on, out_off, "the meter must not change the audio path");
+        let (pl, pr) = off.get_true_peak_db();
+        assert_eq!((pl, pr), (TRUE_PEAK_FLOOR_DB, TRUE_PEAK_FLOOR_DB));
+
+        // Turning it back on resumes metering from the floor.
+        off.set_true_peak_enabled(true);
+        run(&mut off);
+        let (pl, pr) = off.get_true_peak_db();
+        assert!(
+            pl > -6.0 && pr > -6.0,
+            "metering should resume, got L={pl} R={pr}"
         );
     }
 

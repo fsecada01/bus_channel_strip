@@ -11,6 +11,25 @@
 pub const HB_NUM_TAPS: usize = 23;
 pub const MAX_OS_STAGES: usize = 4; // 2^4 = 16× max
 
+/// Oversampling factor of the saturation stages (Transformer, Pultec tube, FET all-buttons,
+/// Sheen WARMTH) at host rates below [`ADAPTIVE_OS_MIN_RATE_HZ`]: the v2.0 4× floor (#14).
+pub const SATURATION_OS_BASE_FACTOR: usize = 4;
+/// Host sample rate from which the saturation stages run at 2× instead of 4×. Sits just under
+/// 88.2 kHz so a host that reports 88 199.99 still lands on the high-rate side.
+pub const ADAPTIVE_OS_MIN_RATE_HZ: f32 = 88_000.0;
+
+/// Oversampling factor for the saturation stages at `sample_rate`: 4× normally, 2× from 88.2 kHz
+/// up. At 88.2 kHz and above the audio is already far past the audible band, and 2× aliases no
+/// worse into 20 Hz-20 kHz than the shipped 4× does at 44.1/48 kHz (measured by
+/// `alias_vs_factor` in `perf_baseline.rs`; see ADR-0017).
+pub fn saturation_os_factor(sample_rate: f32) -> usize {
+    if sample_rate >= ADAPTIVE_OS_MIN_RATE_HZ {
+        SATURATION_OS_BASE_FACTOR / 2
+    } else {
+        SATURATION_OS_BASE_FACTOR
+    }
+}
+
 /// Taps of the first (base ↔ 2×) stage of a [`Oversampler::new_steep`] cascade. That stage alone
 /// sets the passband edge and the rejection of images folding back into the audio band; 127 taps
 /// at β=9 keep 44.1 kHz flat to 20 kHz with images landing in 0–20 kHz attenuated ~90 dB, where
@@ -683,6 +702,25 @@ mod reference {
 
 #[cfg(test)]
 mod tests {
+    /// ADR-0017: 4x below 88.2 kHz, 2x from there up; 88 199.99 (a host rounding) is still 2x.
+    #[test]
+    fn saturation_os_factor_policy() {
+        for (sr, expected) in [
+            (8_000.0, 4),
+            (44_100.0, 4),
+            (48_000.0, 4),
+            (87_999.0, 4),
+            (88_000.0, 2),
+            (88_199.99, 2),
+            (88_200.0, 2),
+            (96_000.0, 2),
+            (192_000.0, 2),
+            (384_000.0, 2),
+        ] {
+            assert_eq!(saturation_os_factor(sr), expected, "sample rate {sr}");
+        }
+    }
+
     use super::*;
 
     #[test]

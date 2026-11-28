@@ -827,6 +827,13 @@ impl BusChannelStrip {
             self.params.punch.punch_mix.value(),
             self.params.punch.punch_wet_hpf_hz.value(),
         );
+        // The true-peak meter only feeds the editor, so skip its work while the
+        // editor is closed (and always in builds without a GUI).
+        #[cfg(feature = "gui")]
+        let editor_open = self.params.editor_state.is_open();
+        #[cfg(not(feature = "gui"))]
+        let editor_open = false;
+        self.punch.set_true_peak_enabled(editor_open);
         if !self.params.punch.punch_bypass.value() {
             self.punch.process(buffer);
         } else {
