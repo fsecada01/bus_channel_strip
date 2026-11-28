@@ -689,6 +689,8 @@ impl PultecEQ {
         };
         {
             let up = os.upsample(s, 0);
+            // libm `tanh` on purpose: A/B-measured faster than `shaping::fast_tanh` at this
+            // 4-sample call shape (Phase 2, perf/oversampler-polyphase).
             for i in 0..PULTEC_TUBE_OS_FACTOR {
                 scratch[i] = up[i].tanh() * scale;
             }

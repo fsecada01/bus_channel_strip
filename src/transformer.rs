@@ -1,7 +1,7 @@
 use crate::detune::{micro_detune_pair, DetuneRng};
 use crate::hysteresis::HysteresisCell;
 use crate::oversampler::Oversampler;
-use crate::shaping::{biquad_coeffs, one_pole_coeff};
+use crate::shaping::{biquad_coeffs, fast_tanh, one_pole_coeff};
 use biquad::{Biquad, DirectForm1, Type};
 use nice_plug::buffer::Buffer;
 use nice_plug::prelude::Enum;
@@ -168,9 +168,11 @@ impl TransformerStage {
                 } else {
                     self.saturation_amount
                 };
-                let wet_in = self.hysteresis[ch].process(up[i], hyst_amount);
-                scratch[i] = saturate_by_model(up[i], wet_in, self.saturation_amount, model);
+                scratch[i] = self.hysteresis[ch].process(up[i], hyst_amount);
             }
+            // Memoryless pass over the whole oversampled block, kept separate from the
+            // stateful hysteresis loop above so it vectorizes (see `saturate_block`).
+            saturate_block(up, scratch, self.saturation_amount, model);
             let saturated = os.downsample(&scratch[..TRANSFORMER_OS_FACTOR], 0);
 
             // #22: smoothed harmonic-energy proxy (the saturation stage's
@@ -426,10 +428,37 @@ impl TransformerModule {
     }
 }
 
-/// Blend `dry` with the model's saturation curve applied to `wet_in`. The two
-/// are the same sample unless a memory stage (hysteresis) has shaped the wet
-/// path. Pointwise (memoryless), so safe inside the oversampled block.
+/// `saturate_by_model` over a block: `wet[i] = saturate_by_model(dry[i], wet[i], ..)`.
+///
+/// The model `match` sits outside the per-element loops, so each arm is a straight-line
+/// pointwise loop the compiler can vectorize across the oversampled samples (the
+/// per-sample version was a scalar libm `tanhf` call each).
 #[inline]
+fn saturate_block(dry: &[f32], wet: &mut [f32], amount: f32, model: TransformerModel) {
+    if amount < 0.01 {
+        wet.copy_from_slice(dry);
+        return;
+    }
+    macro_rules! blend {
+        ($curve:path, $share:expr) => {{
+            let mix = amount * $share;
+            for (w, &d) in wet.iter_mut().zip(dry) {
+                *w = d * (1.0 - mix) + $curve(*w, amount) * mix;
+            }
+        }};
+    }
+    match model {
+        TransformerModel::Vintage => blend!(vintage_transformer_saturation, 0.7),
+        TransformerModel::Modern => blend!(modern_transformer_saturation, 0.5),
+        TransformerModel::British => blend!(british_transformer_saturation, 0.6),
+        TransformerModel::American => blend!(american_transformer_saturation, 0.6),
+    }
+}
+
+/// Scalar reference for `saturate_block`: blend `dry` with the model's saturation
+/// curve applied to `wet_in`. The two are the same sample unless a memory stage
+/// (hysteresis) has shaped the wet path. Pointwise (memoryless).
+#[cfg(test)]
 fn saturate_by_model(dry: f32, wet_in: f32, amount: f32, model: TransformerModel) -> f32 {
     if amount < 0.01 {
         return dry;
@@ -453,7 +482,7 @@ fn vintage_transformer_saturation(input: f32, amount: f32) -> f32 {
     // that x² introduces — x² is always ≥ 0, so it adds a positive bias that
     // accumulates through downstream IIR stages and muddies low frequencies.
     let harmonic = driven * driven.abs() * amount * 0.1;
-    driven.tanh() + harmonic
+    fast_tanh(driven) + harmonic
 }
 
 /// Modern transformer saturation (API-style): clean, subtle asymmetric odd
@@ -477,7 +506,7 @@ fn british_transformer_saturation(input: f32, amount: f32) -> f32 {
 fn american_transformer_saturation(input: f32, amount: f32) -> f32 {
     let driven = input * (1.0 + amount * 1.8);
     let saturated = if driven.abs() > 0.5 {
-        driven.signum() * (0.5 + (driven.abs() - 0.5).tanh() * 0.5)
+        driven.signum() * (0.5 + fast_tanh(driven.abs() - 0.5) * 0.5)
     } else {
         driven
     };
@@ -496,6 +525,28 @@ mod tests {
         TransformerModel::American,
     ];
     const SR: f32 = 48_000.0;
+
+    /// The vectorizable block pass must agree with the scalar reference for every model,
+    /// including the `amount < 0.01` passthrough and the American model's 0.5 knee.
+    #[test]
+    fn saturate_block_matches_scalar_reference() {
+        let dry: Vec<f32> = (0..64).map(|i| (i as f32 - 32.0) * 0.07).collect();
+        let hyst: Vec<f32> = dry.iter().map(|d| d * 0.9 + 0.01).collect();
+        for model in MODELS {
+            for amount in [0.0_f32, 0.005, 0.3, 0.7, 1.0] {
+                let mut wet = hyst.clone();
+                saturate_block(&dry, &mut wet, amount, model);
+                for i in 0..dry.len() {
+                    let want = saturate_by_model(dry[i], hyst[i], amount, model);
+                    assert!(
+                        (wet[i] - want).abs() < 1.0e-6,
+                        "{model:?} amount {amount} i {i}: {} vs {want}",
+                        wet[i]
+                    );
+                }
+            }
+        }
+    }
 
     fn sine(amp: f32, freq: f32, i: usize) -> f32 {
         ((std::f64::consts::TAU * freq as f64 * i as f64 / SR as f64).sin() * amp as f64) as f32

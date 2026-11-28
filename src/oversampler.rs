@@ -407,85 +407,105 @@ impl Oversampler {
         let start = idx * self.factor;
         let end = start + self.factor;
 
-        if self.num_stages == 0 {
-            self.upsample_buffer[start] = input;
-            return &self.upsample_buffer[start..end];
+        // Dispatch once per call to a version whose stage count (and therefore every loop trip
+        // count and the final copy length) is a compile-time constant. The previous runtime-count
+        // version spent ~5% of the full chain in `memcpy` calls and bounds checks.
+        match self.num_stages {
+            0 => self.upsample_buffer[start] = input,
+            1 => self.upsample_cascade::<1, 2>(input, start),
+            2 => self.upsample_cascade::<2, 4>(input, start),
+            3 => self.upsample_cascade::<3, 8>(input, start),
+            _ => self.upsample_cascade::<4, 16>(input, start),
         }
+        &self.upsample_buffer[start..end]
+    }
 
-        let mut buf_a = [0.0_f32; 1 << MAX_OS_STAGES];
-        let mut buf_b = [0.0_f32; 1 << MAX_OS_STAGES];
+    /// `STAGES` 2× stages, `F = 1 << STAGES` output samples written at `upsample_buffer[start..]`.
+    #[inline(never)]
+    fn upsample_cascade<const STAGES: usize, const F: usize>(&mut self, input: f32, start: usize) {
+        let mut buf_a = [0.0_f32; F];
+        let mut buf_b = [0.0_f32; F];
         buf_a[0] = input;
-        let mut count = 1_usize;
 
-        for stage_idx in 0..self.num_stages {
+        for stage_idx in 0..STAGES {
             let steep = stage_idx == 0 && self.steep_first_stage;
             let (src, dst) = if stage_idx % 2 == 0 {
                 (&buf_a, &mut buf_b)
             } else {
                 (&buf_b, &mut buf_a)
             };
-            for i in 0..count {
+            let count = 1_usize << stage_idx;
+            for (s, d) in src[..count]
+                .iter()
+                .zip(dst[..2 * count].chunks_exact_mut(2))
+            {
                 let (y0, y1) = if steep {
-                    self.steep_up.upsample_2x(src[i], &self.steep_kernel)
+                    self.steep_up.upsample_2x(*s, &self.steep_kernel)
                 } else {
-                    self.up_stages[stage_idx].upsample_2x(src[i], &self.hb_kernel)
+                    self.up_stages[stage_idx].upsample_2x(*s, &self.hb_kernel)
                 };
-                dst[2 * i] = y0;
-                dst[2 * i + 1] = y1;
+                d[0] = y0;
+                d[1] = y1;
             }
-            count *= 2;
         }
 
-        let out = if self.num_stages % 2 == 0 {
-            &buf_a[..count]
-        } else {
-            &buf_b[..count]
-        };
-        self.upsample_buffer[start..end].copy_from_slice(out);
-        &self.upsample_buffer[start..end]
+        let out = if STAGES % 2 == 0 { &buf_a } else { &buf_b };
+        self.upsample_buffer[start..start + F].copy_from_slice(out);
     }
 
     /// Downsample `factor` input samples to a single output sample.
     #[inline]
     pub fn downsample(&mut self, processed: &[f32], idx: usize) -> f32 {
-        if self.num_stages == 0 {
-            let r = processed[0];
-            self.downsample_buffer[idx] = r;
-            return r;
+        let result = match self.num_stages {
+            0 => processed[0],
+            1 => self.downsample_cascade::<1, 2>(processed),
+            2 => self.downsample_cascade::<2, 4>(processed),
+            3 => self.downsample_cascade::<3, 8>(processed),
+            _ => self.downsample_cascade::<4, 16>(processed),
+        };
+        self.downsample_buffer[idx] = result;
+        result
+    }
+
+    /// Mirror of [`Self::upsample_cascade`]; `processed` holds `F` samples (missing ones read as 0).
+    #[inline(never)]
+    fn downsample_cascade<const STAGES: usize, const F: usize>(
+        &mut self,
+        processed: &[f32],
+    ) -> f32 {
+        let mut buf_a = [0.0_f32; F];
+        let mut buf_b = [0.0_f32; F];
+        for (d, s) in buf_a.iter_mut().zip(processed) {
+            *d = *s;
         }
 
-        let mut buf_a = [0.0_f32; 1 << MAX_OS_STAGES];
-        let mut buf_b = [0.0_f32; 1 << MAX_OS_STAGES];
-        let mut count = processed.len();
-        buf_a[..count].copy_from_slice(processed);
-
-        for stage_idx in 0..self.num_stages {
-            let stage = self.num_stages - 1 - stage_idx;
+        for stage_idx in 0..STAGES {
+            let stage = STAGES - 1 - stage_idx;
             let steep = stage == 0 && self.steep_first_stage;
             let (src, dst) = if stage_idx % 2 == 0 {
                 (&buf_a, &mut buf_b)
             } else {
                 (&buf_b, &mut buf_a)
             };
-            let new_count = count / 2;
-            for i in 0..new_count {
-                let (y0, y1) = (src[2 * i], src[2 * i + 1]);
-                dst[i] = if steep {
-                    self.steep_down.downsample_2x(y0, y1, &self.steep_kernel)
+            let count = F >> (stage_idx + 1);
+            for (s, d) in src[..2 * count]
+                .chunks_exact(2)
+                .zip(dst[..count].iter_mut())
+            {
+                *d = if steep {
+                    self.steep_down
+                        .downsample_2x(s[0], s[1], &self.steep_kernel)
                 } else {
-                    self.down_stages[stage].downsample_2x(y0, y1, &self.hb_kernel)
+                    self.down_stages[stage].downsample_2x(s[0], s[1], &self.hb_kernel)
                 };
             }
-            count = new_count;
         }
 
-        let result = if self.num_stages % 2 == 0 {
+        if STAGES % 2 == 0 {
             buf_a[0]
         } else {
             buf_b[0]
-        };
-        self.downsample_buffer[idx] = result;
-        result
+        }
     }
 
     pub fn reset(&mut self) {

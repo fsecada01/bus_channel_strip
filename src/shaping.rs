@@ -126,6 +126,50 @@ impl Filter {
     }
 }
 
+/// `exp(y)` for `y` in `[-87, 0]`: Cephes `expf` (range reduction by `ln 2`, degree-6
+/// polynomial, scale by `2^n` through the exponent bits). Max relative error ≈ 1e-7.
+///
+/// Branch-free and free of libm calls, so loops over small blocks auto-vectorize. The
+/// round-to-nearest uses a truncating cast, which is only valid because `y <= 0`.
+#[inline(always)]
+#[allow(clippy::excessive_precision)]
+fn exp_nonpositive(y: f32) -> f32 {
+    // ln 2 split into a short high part and a low correction, so `n * LN2_HI` is exact.
+    const LN2_HI: f32 = 0.693_359_375;
+    const LN2_LO: f32 = -2.121_944_4e-4;
+
+    let n = (y * std::f32::consts::LOG2_E - 0.5) as i32;
+    let nf = n as f32;
+    let r = (y - nf * LN2_HI) - nf * LN2_LO;
+    let p = ((((((1.987_569_15e-4 * r + 1.398_199_950_7e-3) * r + 8.333_451_907_3e-3) * r
+        + 4.166_579_589_4e-2)
+        * r
+        + 1.666_666_545_9e-1)
+        * r
+        + 5.000_000_120_1e-1)
+        * (r * r)
+        + r)
+        + 1.0;
+    p * f32::from_bits(((n + 127) as u32) << 23)
+}
+
+/// `|x|` beyond which `tanh` is `1.0` to within f32 rounding (`1 - tanh(9) ≈ 3e-8`).
+const FAST_TANH_CLAMP: f32 = 9.0;
+
+/// Drop-in replacement for `f32::tanh` on the audio thread: `tanh|x| = (1 - e) / (1 + e)` with
+/// `e = exp(-2|x|)`, sign restored by `copysign`.
+///
+/// Max absolute error vs. the exact function is about 2e-7 over the whole real line (see
+/// `test_fast_tanh_matches_f64_tanh`), against roughly 1-2 ns per call vectorized instead of
+/// the 20+ ns of a libm `tanhf` call. Exactly odd, `fast_tanh(0.0) == 0.0`. A NaN input
+/// saturates to ±1 (it does not propagate) because `f32::min` ignores NaN.
+#[inline]
+pub fn fast_tanh(x: f32) -> f32 {
+    let a = x.abs().min(FAST_TANH_CLAMP);
+    let e = exp_nonpositive(-2.0 * a);
+    ((1.0 - e) / (1.0 + e)).copysign(x)
+}
+
 /// Musical shaping functions for analog modeling.
 /// These are DSP building blocks available to all modules.
 #[allow(dead_code)]
@@ -215,6 +259,67 @@ mod tests {
         // Larger |x| → larger |sigmoid(x)|
         assert!(sigmoid(2.0) > sigmoid(1.0));
         assert!(sigmoid(-2.0) < sigmoid(-1.0));
+    }
+
+    // ── fast_tanh ─────────────────────────────────────────────────────────────
+
+    /// Dense grid over the useful range plus the saturated tails, against the f64 reference.
+    /// 2e-7 is the design target; the assertion allows a little headroom for rounding noise.
+    #[test]
+    fn test_fast_tanh_matches_f64_tanh() {
+        let mut worst = 0.0_f64;
+        let mut worst_at = 0.0_f32;
+        let steps = 240_000;
+        for i in 0..=steps {
+            let x = -12.0 + 24.0 * i as f32 / steps as f32;
+            let err = (super::fast_tanh(x) as f64 - (x as f64).tanh()).abs();
+            if err > worst {
+                worst = err;
+                worst_at = x;
+            }
+        }
+        println!("fast_tanh max abs error vs f64 tanh: {worst:e} at x = {worst_at}");
+        assert!(
+            worst < 5.0e-7,
+            "max |fast_tanh - tanh| = {worst:e} at x = {worst_at}"
+        );
+    }
+
+    /// Small signals dominate real audio; the error must stay far below the 16-bit floor
+    /// (3e-5) there too, and the curve must still be (almost exactly) linear.
+    #[test]
+    fn test_fast_tanh_small_signal_accuracy() {
+        for k in 0..2000 {
+            let x = k as f32 * 1.0e-5; // 0 .. 0.02
+            let err = (super::fast_tanh(x) as f64 - (x as f64).tanh()).abs();
+            assert!(err < 3.0e-7, "x = {x}: error {err:e}");
+        }
+    }
+
+    #[test]
+    fn test_fast_tanh_is_exactly_odd_zero_at_zero_and_bounded() {
+        assert_eq!(super::fast_tanh(0.0), 0.0);
+        for k in 1..4000 {
+            let x = k as f32 * 0.005;
+            assert_eq!(super::fast_tanh(-x), -super::fast_tanh(x), "x = {x}");
+            assert!(super::fast_tanh(x).abs() <= 1.0, "x = {x}");
+        }
+        for x in [9.0_f32, 20.0, 1.0e6, f32::MAX, f32::INFINITY] {
+            assert!((super::fast_tanh(x) - 1.0).abs() < 1.0e-7, "x = {x}");
+            assert!((super::fast_tanh(-x) + 1.0).abs() < 1.0e-7, "x = {x}");
+        }
+    }
+
+    /// The curve must not wiggle: a non-monotonic saturator would add its own distortion.
+    #[test]
+    fn test_fast_tanh_is_monotonic_to_rounding_noise() {
+        let mut prev = super::fast_tanh(-12.0);
+        for i in 1..=240_000 {
+            let x = -12.0 + 24.0 * i as f32 / 240_000.0;
+            let y = super::fast_tanh(x);
+            assert!(y >= prev - 3.0e-7, "x = {x}: {y} < {prev}");
+            prev = y;
+        }
     }
 
     // ── tanh_saturation ───────────────────────────────────────────────────────

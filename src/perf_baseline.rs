@@ -330,6 +330,96 @@ mod perf_baseline {
         eprintln!("(%: share of one core's real-time budget for one stereo instance)");
     }
 
+    /// Runs only the default full chain (Punch 8x) for several measured passes, so a sampling
+    /// profiler sees a realistic mix instead of 14 equally weighted scenarios:
+    /// `samply record --save-only target/profiling/deps/<test exe> --ignored profile_full_chain`
+    #[test]
+    #[ignore = "profiling target: run under a sampling profiler with --ignored"]
+    fn profile_full_chain() {
+        let mut s = with(&[
+            ("eq_bypass", 0.0),
+            ("comp_bypass", 0.0),
+            ("pultec_bypass", 0.0),
+            ("transformer_bypass", 0.0),
+            ("haas_bypass", 0.0),
+            ("punch_bypass", 0.0),
+            ("punch_oversampling", OS_8X),
+        ]);
+        s.extend_from_slice(DYNEQ_ON);
+        s.retain(|(id, _)| *id != "sheen_bypass");
+        for _ in 0..3 {
+            let st = run_scenario(&s);
+            eprintln!("full chain median {:.1} us", st.median_us);
+        }
+    }
+
+    /// libm `tanhf` vs `fast_tanh`, per element, in the two shapes the plugin uses it in:
+    /// a contiguous block (auto-vectorizable) and one value at a time through `black_box`
+    /// (forced scalar, as when it sits inside a stateful per-sample loop).
+    #[test]
+    #[ignore = "timing harness: run explicitly with --ignored --nocapture --release"]
+    fn cpu_baseline_tanh() {
+        use crate::shaping::fast_tanh;
+        use std::hint::black_box;
+        const N: usize = 4096;
+        const REPS: usize = 20_000;
+        let mut seed = 0x1234_5678_u32;
+        let xs: Vec<f32> = (0..N)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                ((seed >> 8) as f32 / (1u32 << 23) as f32 - 1.0) * 3.0
+            })
+            .collect();
+        let mut out = vec![0.0_f32; N];
+
+        let time = |f: &mut dyn FnMut()| {
+            let t = Instant::now();
+            f();
+            t.elapsed().as_secs_f64() * 1e9 / (N * REPS) as f64
+        };
+        let mut best = [f64::MAX; 4];
+        for _ in 0..5 {
+            best[0] = best[0].min(time(&mut || {
+                for _ in 0..REPS {
+                    for (o, &x) in out.iter_mut().zip(&xs) {
+                        *o = x.tanh();
+                    }
+                    black_box(&mut out);
+                }
+            }));
+            best[1] = best[1].min(time(&mut || {
+                for _ in 0..REPS {
+                    for (o, &x) in out.iter_mut().zip(&xs) {
+                        *o = fast_tanh(x);
+                    }
+                    black_box(&mut out);
+                }
+            }));
+            best[2] = best[2].min(time(&mut || {
+                for _ in 0..REPS {
+                    for (o, &x) in out.iter_mut().zip(&xs) {
+                        *o = black_box(x).tanh();
+                    }
+                    black_box(&mut out);
+                }
+            }));
+            best[3] = best[3].min(time(&mut || {
+                for _ in 0..REPS {
+                    for (o, &x) in out.iter_mut().zip(&xs) {
+                        *o = fast_tanh(black_box(x));
+                    }
+                    black_box(&mut out);
+                }
+            }));
+        }
+        eprintln!();
+        eprintln!("tanh, ns per element (best of 5)");
+        eprintln!("libm tanhf, block          {:>7.2}", best[0]);
+        eprintln!("fast_tanh,  block          {:>7.2}", best[1]);
+        eprintln!("libm tanhf, one at a time  {:>7.2}", best[2]);
+        eprintln!("fast_tanh,  one at a time  {:>7.2}", best[3]);
+    }
+
     /// Isolated oversampler cost per input sample (one channel, up + down), the number the
     /// polyphase rewrite has to beat. `new_steep` is what Punch uses; `new` is the 23-tap variant.
     #[test]
