@@ -8,6 +8,9 @@ mod diagnostics;
 mod hysteresis;
 mod oversampler;
 mod params;
+// CPU timing harness; every test in it is #[ignore]d (see the file header).
+#[cfg(test)]
+mod perf_baseline;
 #[cfg(test)]
 mod plugin_integration_tests;
 // Only consumed from `editor.rs` (gui-gated); kept testable in non-gui
