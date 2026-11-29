@@ -38,6 +38,14 @@ pub const DELAY_MASK: usize = DELAY_BUF_LEN - 1;
 /// Airwindows convention.
 const DENORMAL_DITHER: f32 = 1.0e-20;
 
+/// Once the smoothed delay is closer than this many samples to its target it
+/// snaps onto it. Without the snap, a target of 0 makes the one-pole smoother
+/// decay exponentially through the subnormal range (~1e-38), which is slow on
+/// x86 unless FTZ is set. 1e-6 samples is far below anything audible and far
+/// below the f32 resolution of any non-zero delay, so non-zero targets are
+/// unaffected.
+const DELAY_SNAP_EPSILON: f32 = 1.0e-6;
+
 /// Safety headroom reserved for Hermite4 interpolation (needs x-1, x0, x+1,
 /// x+2 around the read point).
 const HERMITE_HEADROOM: usize = 4;
@@ -205,10 +213,16 @@ impl HaasModule {
             let in_l = *l_ref;
             let in_r = *r_ref;
 
-            self.smoothed_delay_samples +=
-                (self.target_delay_samples - self.smoothed_delay_samples) * self.delay_smooth_coeff;
-            self.smoothed_xtalk_samples +=
-                (self.target_xtalk_samples - self.smoothed_xtalk_samples) * self.delay_smooth_coeff;
+            self.smoothed_delay_samples = smooth_towards(
+                self.smoothed_delay_samples,
+                self.target_delay_samples,
+                self.delay_smooth_coeff,
+            );
+            self.smoothed_xtalk_samples = smooth_towards(
+                self.smoothed_xtalk_samples,
+                self.target_xtalk_samples,
+                self.delay_smooth_coeff,
+            );
 
             // M/S encode with user-facing gains baked in so downstream math
             // treats mid/side as the processed quantities, not the raw
@@ -333,6 +347,18 @@ fn delay_smooth_coeff(sample_rate: f32) -> f32 {
         return 1.0;
     }
     1.0 - (-1.0 / (DELAY_SMOOTH_TAU_S * sample_rate)).exp()
+}
+
+/// One step of the one-pole delay smoother, snapping onto `target` within
+/// `DELAY_SNAP_EPSILON` so the state never decays into the subnormal range.
+#[inline]
+fn smooth_towards(current: f32, target: f32, coeff: f32) -> f32 {
+    let diff = target - current;
+    if diff.abs() < DELAY_SNAP_EPSILON {
+        target
+    } else {
+        current + diff * coeff
+    }
 }
 
 /// Clamp a raw delay-in-samples value to a safe Hermite-compatible range.
@@ -703,39 +729,129 @@ mod tests {
         );
     }
 
+    /// Clears FTZ and DAZ in the calling thread's MXCSR for its lifetime and
+    /// restores the previous value on drop (also on panic). Without this the
+    /// denormal test would be at the mercy of whatever the harness thread had
+    /// set. No-op off x86_64.
+    struct DenormalsEnabled {
+        #[cfg(target_arch = "x86_64")]
+        saved: u32,
+    }
+
+    impl DenormalsEnabled {
+        fn new() -> Self {
+            #[cfg(target_arch = "x86_64")]
+            {
+                // FTZ = bit 15, DAZ = bit 6.
+                const FTZ_DAZ: u32 = 0x8000 | 0x0040;
+                // SAFETY: reading/writing MXCSR only changes this thread's
+                // float-environment; the previous value is restored in Drop.
+                #[allow(deprecated)]
+                let saved = unsafe { core::arch::x86_64::_mm_getcsr() };
+                #[allow(deprecated)]
+                unsafe {
+                    core::arch::x86_64::_mm_setcsr(saved & !FTZ_DAZ)
+                };
+                Self { saved }
+            }
+            #[cfg(not(target_arch = "x86_64"))]
+            {
+                Self {}
+            }
+        }
+    }
+
+    impl Drop for DenormalsEnabled {
+        fn drop(&mut self) {
+            #[cfg(target_arch = "x86_64")]
+            // SAFETY: restores the MXCSR value captured in `new`.
+            #[allow(deprecated)]
+            unsafe {
+                core::arch::x86_64::_mm_setcsr(self.saved)
+            };
+        }
+    }
+
+    /// Names of every reachable internal state value that is subnormal.
+    fn subnormal_state(haas: &HaasModule) -> Vec<String> {
+        let mut bad = Vec::new();
+        let lines: [(&str, &DelayLine); 4] = [
+            ("delay_side_l", &haas.delay_side_l),
+            ("delay_side_r", &haas.delay_side_r),
+            ("delay_in_l", &haas.delay_in_l),
+            ("delay_in_r", &haas.delay_in_r),
+        ];
+        for (name, line) in lines {
+            if let Some(i) = line.iter().position(|v| v.is_subnormal()) {
+                bad.push(format!("{name}[{i}]={:e}", line[i]));
+            }
+        }
+        let scalars: [(&str, f32); 5] = [
+            ("smoothed_delay_samples", haas.smoothed_delay_samples),
+            ("smoothed_xtalk_samples", haas.smoothed_xtalk_samples),
+            ("target_delay_samples", haas.target_delay_samples),
+            ("target_xtalk_samples", haas.target_xtalk_samples),
+            ("output_trim", haas.output_trim),
+        ];
+        for (name, v) in scalars {
+            if v.is_subnormal() {
+                bad.push(format!("{name}={v:e}"));
+            }
+        }
+        bad
+    }
+
     #[test]
     fn denormal_survival() {
-        // After a loud burst and a long tail of silence, buffers must
-        // flush to exact zero — FTZ should have cleaned up.
-        let mut haas = HaasModule::new(SR);
-        haas.update_parameters(1.0, 1.0, 1.0, 7.0, CombMode::SideComb, 1.0);
+        // Runs with FTZ/DAZ CLEARED on this thread (nice-plug only sets FTZ
+        // around the plugin's process() call, and the dither is the only thing
+        // this module does itself), feeds a loud burst and then 10 s of digital
+        // silence through both comb modes, and requires that neither any
+        // output sample nor any reachable internal state value is subnormal.
+        // Subnormal f32 values are below ~1.18e-38, so a magnitude threshold
+        // like `< 1e-9` cannot detect them.
+        let _denormals = DenormalsEnabled::new();
 
-        let n = (0.100 * SR) as usize; // 100 ms
-        let mut buf = StereoBuf::new(n);
-        // Loud burst in first 10 ms.
-        let burst = (0.010 * SR) as usize;
-        for i in 0..burst {
-            let v = ((i as f32) * 0.5).sin();
-            buf.data_l[i] = v;
-            buf.data_r[i] = -v;
+        // comb_time 0 ms drives the smoothed delay towards a target of 0, the
+        // case where an exponential smoother decays through the subnormal range.
+        for mode in [CombMode::SideComb, CombMode::WideComb] {
+            for comb_time_ms in [7.0_f32, 0.0] {
+                let mut haas = HaasModule::new(SR);
+                haas.update_parameters(1.0, 1.0, 1.0, comb_time_ms, mode, 1.0);
+
+                let burst_len = (0.010 * SR) as usize; // 10 ms
+                let mut burst = StereoBuf::new((0.100 * SR) as usize);
+                for i in 0..burst_len {
+                    let v = ((i as f32) * 0.5).sin();
+                    burst.data_l[i] = v;
+                    burst.data_r[i] = -v;
+                }
+                burst.process_through(&mut haas);
+
+                // 10 s of silence in 100 ms chunks, checking output and state
+                // after every chunk so a transient excursion is not missed.
+                let chunk = (0.100 * SR) as usize;
+                for c in 0..100 {
+                    let mut silence = StereoBuf::new(chunk);
+                    silence.process_through(&mut haas);
+
+                    let out_bad = silence
+                        .data_l
+                        .iter()
+                        .chain(silence.data_r.iter())
+                        .find(|v| v.is_subnormal());
+                    assert!(
+                        out_bad.is_none(),
+                        "{mode:?} @ {comb_time_ms} ms: subnormal output {out_bad:?} in chunk {c}"
+                    );
+                    let state_bad = subnormal_state(&haas);
+                    assert!(
+                        state_bad.is_empty(),
+                        "{mode:?} @ {comb_time_ms} ms: subnormal state after chunk {c}: {state_bad:?}"
+                    );
+                }
+            }
         }
-        buf.process_through(&mut haas);
-
-        // Now 10 s of silence.
-        let silence_len = (10.0 * SR) as usize;
-        let mut silence = StereoBuf::new(silence_len);
-        silence.process_through(&mut haas);
-
-        // Final buffer must be bounded — no denormal explosion.
-        let max_abs = silence
-            .data_l
-            .iter()
-            .chain(silence.data_r.iter())
-            .fold(0.0_f32, |a, &v| a.max(v.abs()));
-        assert!(
-            max_abs < 1.0e-9,
-            "denormal tail did not settle: max_abs={max_abs}"
-        );
     }
 
     #[test]
