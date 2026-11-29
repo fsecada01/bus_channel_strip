@@ -94,6 +94,8 @@ mod editor;
 mod icons;
 #[cfg(feature = "gui")]
 mod styles;
+#[cfg(feature = "gui")]
+mod ui_assets;
 
 /// Compute RMS across all channels from a slice-of-slices buffer view.
 /// Allocation-free; safe to call on the audio thread.

@@ -52,26 +52,37 @@ pub const COMPONENT_STYLES: &str = r#"
 }
 
 /* Brass plate — the brand mark IS the front-panel surface for the hidden
-   Sheen module. vizia's CSS in this version does NOT reliably render
-   multi-stop diagonal gradients on arbitrary stacks (the rule parses but
-   the surface paints transparent), so we use a flat brass fill plus a
-   bright border for the "stamped" feel. :hover brightens the fill;
-   .brand-plate-active stays bright while the back view is open so users
-   always know how to flip back. */
+   Sheen module. The face is a raster image (src/ui_assets.rs, registered under
+   the keys used below) stretched to the plate; `background-color` stays as the
+   fallback if an image ever fails to decode. :hover swaps in the brighter
+   variant; .brand-plate-active keeps the darker variant plus a bright border
+   while the back view is open so users always know how to flip back.
+
+   Padding MUST be the four longhands. With the `padding: 8px 12px` shorthand
+   on this rule vizia painted nothing at all (no fill, border or image), so the
+   plate was invisible; confirmed by toggling just that line in the standalone
+   build. Cause unknown; other rules using the shorthand render fine. */
 .brand-plate-brass {
     background-color: #c8a04a;
+    background-image: url("brand_plate");
+    background-size: 100% 100%;
     border: 2px solid #806020;
     border-radius: 4px;
-    padding: 8px 12px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+    padding-left: 12px;
+    padding-right: 12px;
 }
 
 .brand-plate-brass:hover {
     background-color: #e8c878;
+    background-image: url("brand_plate_hover");
     border-color: #ffd870;
 }
 
 .brand-plate-active {
     background-color: #b89040;
+    background-image: url("brand_plate_active");
     border-color: #ffd870;
 }
 

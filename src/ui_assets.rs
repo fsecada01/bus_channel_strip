@@ -1,0 +1,131 @@
+//! Raster UI assets embedded in the plugin binary (Phase 5, Blender asset pipeline).
+//!
+//! Each image is `include_bytes!`'d so the plugin stays a single self-contained file, then
+//! registered with vizia under a string key. CSS refers to the key: `url("brand_plate")`.
+//! Registration uses [`ImageRetentionPolicy::Forever`]: vizia otherwise drops an image that no
+//! view used for a frame, and the hover/active plate variants are unused most of the time.
+//!
+//! The current PNGs are placeholders from `scripts/gen_brand_plate_placeholder.py`. To swap in
+//! the real Blender render, overwrite the files in `assets/ui/` with the same names and pixel
+//! size; no code changes are needed.
+//!
+//! Adding an asset: put the PNG in `assets/ui/`, add a [`UiImage`] row to [`IMAGES`], reference
+//! the key from `styles.rs`. The tests below fail if a row has no valid PNG or no CSS user.
+
+use vizia_plug::vizia::prelude::*;
+
+/// One embedded image and the key CSS uses to refer to it.
+pub struct UiImage {
+    pub key: &'static str,
+    pub bytes: &'static [u8],
+}
+
+pub const IMAGES: &[UiImage] = &[
+    UiImage {
+        key: "brand_plate",
+        bytes: include_bytes!("../assets/ui/brand_plate.png"),
+    },
+    UiImage {
+        key: "brand_plate_hover",
+        bytes: include_bytes!("../assets/ui/brand_plate_hover.png"),
+    },
+    UiImage {
+        key: "brand_plate_active",
+        bytes: include_bytes!("../assets/ui/brand_plate_active.png"),
+    },
+];
+
+/// Register every embedded image with vizia. Call once while building the editor, before the
+/// first frame draws.
+pub fn load_all(cx: &mut Context) {
+    for image in IMAGES {
+        cx.load_image(image.key, image.bytes, ImageRetentionPolicy::Forever);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::styles::COMPONENT_STYLES;
+
+    const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+    /// Width and height from a PNG's IHDR chunk (big-endian u32s at offsets 16 and 20).
+    fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
+        if bytes.len() < 24 || bytes[..8] != PNG_SIGNATURE || &bytes[12..16] != b"IHDR" {
+            return None;
+        }
+        let w = u32::from_be_bytes(bytes[16..20].try_into().ok()?);
+        let h = u32::from_be_bytes(bytes[20..24].try_into().ok()?);
+        Some((w, h))
+    }
+
+    /// The brass plate (and its hover/active states) is ~230x45 css px at 100% zoom; the art
+    /// is 768x150 so it stays sharp up to the 200% zoom step. A wrong-sized swap-in would
+    /// show up as a stretched plate, so pin it here.
+    const PLATE_SIZE: (u32, u32) = (768, 150);
+
+    fn expected_size(key: &str) -> (u32, u32) {
+        match key {
+            "brand_plate" | "brand_plate_hover" | "brand_plate_active" => PLATE_SIZE,
+            other => panic!("add an expected pixel size for `{other}` to this test"),
+        }
+    }
+
+    #[test]
+    fn every_embedded_image_is_a_png_of_the_expected_size() {
+        for image in IMAGES {
+            assert_eq!(
+                png_size(image.bytes),
+                Some(expected_size(image.key)),
+                "`{}` is not a PNG of the expected size",
+                image.key
+            );
+        }
+    }
+
+    #[test]
+    fn image_keys_are_unique() {
+        for (i, a) in IMAGES.iter().enumerate() {
+            for b in &IMAGES[i + 1..] {
+                assert_ne!(a.key, b.key, "duplicate image key");
+            }
+        }
+    }
+
+    #[test]
+    fn every_image_is_used_by_the_stylesheet() {
+        for image in IMAGES {
+            let reference = format!("url(\"{}\")", image.key);
+            assert!(
+                COMPONENT_STYLES.contains(&reference),
+                "no CSS rule uses `{reference}`; remove the asset or reference it"
+            );
+        }
+    }
+
+    #[test]
+    fn stylesheet_only_references_registered_images() {
+        // Every `url("...")` in the stylesheet must name a registered key, otherwise vizia
+        // silently draws nothing (it has no error path for an unknown image name).
+        let mut rest = COMPONENT_STYLES;
+        while let Some(start) = rest.find("url(\"") {
+            rest = &rest[start + 5..];
+            let end = rest.find('"').expect("unterminated url(\"");
+            let key = &rest[..end];
+            assert!(
+                IMAGES.iter().any(|i| i.key == key),
+                "CSS references unregistered image `{key}`"
+            );
+            rest = &rest[end..];
+        }
+    }
+
+    #[test]
+    fn total_embedded_size_stays_within_budget() {
+        // Keep the plugin lean: everything here lands in the binary. Raise deliberately.
+        const BUDGET_BYTES: usize = 5 * 1024 * 1024;
+        let total: usize = IMAGES.iter().map(|i| i.bytes.len()).sum();
+        assert!(total <= BUDGET_BYTES, "embedded images are {total} bytes");
+    }
+}

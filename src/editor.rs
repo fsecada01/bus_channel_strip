@@ -1221,6 +1221,10 @@ pub(crate) fn create(
         cx.add_stylesheet(COMPONENT_STYLES)
             .expect("Failed to add stylesheet");
 
+        // Phase 5: register the embedded raster assets (brass brand plate) that the
+        // stylesheet refers to by key. Must happen before the first frame draws.
+        crate::ui_assets::load_all(cx);
+
         // #25: shorten vizia's default 1500ms tooltip hover-delay to the
         // 800ms this issue's DoD specifies. Applies app-wide to every
         // `.tooltip(...)` attached via `components::attach_tooltip`.
