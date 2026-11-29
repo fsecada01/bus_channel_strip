@@ -244,11 +244,13 @@ impl FetCompressor {
         self.sat_dry_r.reset();
     }
 
-    /// The compressor is being skipped (bypassed): its delayed-dry rings are no longer fed and
-    /// must not be read back stale when it returns.
-    pub fn note_skipped(&mut self) {
-        self.sat_dry_l.invalidate();
-        self.sat_dry_r.invalidate();
+    /// Per-block bookkeeping, called by the host once per processed block whether or not this
+    /// compressor ran (bypassed, another model selected, removed from the chain, global
+    /// bypass): a block that fed nothing leaves the delayed-dry rings stale, so they are not
+    /// read back when it returns. See [`SatDryPath::end_block`].
+    pub fn end_block(&mut self) {
+        self.sat_dry_l.end_block();
+        self.sat_dry_r.end_block();
     }
 
     /// Current gain reduction in dB, normalized to the shared meter convention

@@ -316,10 +316,6 @@ impl SheenModule {
             // Meter would otherwise freeze at its last reading — same decay
             // rate as the per-sample WARMTH-inactive branch below (issue #22).
             self.warmth_saturation_level *= 0.99;
-            // Skipped: the delayed-dry rings stop being fed, don't read them back stale.
-            for d in &mut self.warmth_dry {
-                d.invalidate();
-            }
             return;
         }
 
@@ -422,6 +418,16 @@ impl SheenModule {
 
             *l_ref = l;
             *r_ref = r;
+        }
+    }
+
+    /// Per-block bookkeeping, called by the host once per processed block whether or not this
+    /// module ran (sheen bypass, global bypass, an unsupported channel layout): a block that fed
+    /// nothing leaves the WARMTH delayed-dry rings stale, so they are not read back when it
+    /// returns. See [`SatDryPath::end_block`].
+    pub fn end_block(&mut self) {
+        for d in &mut self.warmth_dry {
+            d.end_block();
         }
     }
 

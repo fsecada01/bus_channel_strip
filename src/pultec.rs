@@ -756,6 +756,15 @@ impl PultecEQ {
         }
     }
 
+    /// Per-block bookkeeping, called by the host once per processed block whether or not this
+    /// module ran: a block that fed nothing leaves the tube's delayed-dry rings stale, so they
+    /// are not read back when it returns. See [`SatDryPath::end_block`].
+    pub fn end_block(&mut self) {
+        for d in &mut self.tube_dry {
+            d.end_block();
+        }
+    }
+
     /// Bypass path. In minimum-phase mode this is a no-op. In linear-phase
     /// mode the module still owes the host `LINEAR_PHASE_LATENCY` samples of
     /// delay, so the dry signal is delayed by exactly that amount while the
@@ -765,10 +774,6 @@ impl PultecEQ {
     /// an active chain slot at all — ADR-0011. Keeps the FIR draining so the
     /// signal always carries the delay the plugin reported to the host.
     pub fn process_bypassed(&mut self, buffer: &mut Buffer) {
-        // The tube's delayed-dry rings stop being fed while skipped; don't read them back stale.
-        for d in &mut self.tube_dry {
-            d.invalidate();
-        }
         if !self.linear_phase {
             return;
         }

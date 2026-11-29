@@ -24,6 +24,17 @@
 //! A stage whose decision never changes is untouched: the steady "on" output is the wet sample
 //! bit for bit, and the extra cost is one ring write per sample.
 //!
+//! # Skipped modules
+//!
+//! The ring only holds the preceding signal while the stage is being fed. Whenever its module is
+//! not run for a block (bypassed, removed from the chain, ButterComp2 on another model, global
+//! bypass, a mono/surround layout the module skips) the ring goes stale, and replaying it on
+//! return would leak up to one oversampler latency of old audio. Rather than asking every skip
+//! site to remember to invalidate, the host calls [`SatDryPath::end_block`] on every path once
+//! per processed block: a path whose write head did not move during the block was not fed, so it
+//! is marked stale and snaps (silent ring, oversampler re-primed) on its next use. The per-sample
+//! cost is nil; the head is already advanced by [`SatDryPath::finish`].
+//!
 //! Everything is allocated in [`SatDryPath::new`]; nothing here allocates, locks or panics on
 //! the audio thread.
 
@@ -77,6 +88,8 @@ pub struct SatDryPath {
     started: bool,
     /// The ring does not hold the signal that preceded the next sample (module was skipped).
     stale: bool,
+    /// `head` as of the last [`Self::end_block`]; equal to `head` means nothing was fed since.
+    seen_head: usize,
 }
 
 impl SatDryPath {
@@ -109,6 +122,7 @@ impl SatDryPath {
             live: false,
             started: false,
             stale: false,
+            seen_head: 0,
         }
     }
 
@@ -128,12 +142,26 @@ impl SatDryPath {
         self.live = false;
         self.started = false;
         self.stale = false;
+        self.seen_head = 0;
     }
 
     /// The module was skipped for a while (bypassed, removed from the chain): the ring no longer
     /// holds the preceding signal. Cheap flag; the next [`Self::route`] clears and snaps.
     pub fn invalidate(&mut self) {
         self.stale = true;
+    }
+
+    /// Call once per processed block (with at least one sample), after the module had its chance
+    /// to run. If nothing was fed since the previous call the module was skipped for the whole
+    /// block, so the ring is [`invalidated`](Self::invalidate); otherwise this just records the
+    /// head. Idempotent and allocation-free.
+    #[inline]
+    pub fn end_block(&mut self) {
+        if self.head == self.seen_head {
+            self.invalidate();
+        } else {
+            self.seen_head = self.head;
+        }
     }
 
     /// Decide this sample's route. Call **before** [`Self::finish`] and before the oversampler
@@ -254,6 +282,30 @@ mod tests {
             let y = p.finish(0.0, r, 0.0);
             assert_eq!(y, 0.0, "stale ring content leaked at {n}");
         }
+    }
+
+    #[test]
+    fn end_block_invalidates_only_a_path_that_was_not_fed() {
+        let mut p = SatDryPath::new(48_000.0, 16.5);
+        let mut os = Oversampler::new_at_factor(4, 1);
+        // Fed every block: never stale, however many blocks go by.
+        for _ in 0..10 {
+            for _ in 0..16 {
+                let r = p.route(false, &mut os);
+                p.finish(1.0, r, 0.0);
+            }
+            p.end_block();
+            assert!(!p.stale);
+        }
+        // A block that feeds nothing marks it stale; the next use snaps to a silent ring.
+        p.end_block();
+        assert!(p.stale);
+        for n in 0..32 {
+            let r = p.route(false, &mut os);
+            assert_eq!(p.finish(0.0, r, 0.0), 0.0, "stale ring leaked at {n}");
+        }
+        p.end_block();
+        assert!(!p.stale);
     }
 
     #[test]

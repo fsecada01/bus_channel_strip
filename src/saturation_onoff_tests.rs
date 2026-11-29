@@ -24,7 +24,9 @@ use std::f32::consts::PI;
 const BLOCK: usize = 64;
 const AMP: f32 = 0.5;
 
-/// One module with a single "amount" knob whose off threshold we sweep across.
+/// One module with a single "amount" knob whose off threshold we sweep across. `run` closes
+/// each block with the module's `end_block()`, as the plugin's `process()` does, so the sweeps
+/// also prove the skip bookkeeping never fires on a module that is being fed every block.
 trait Dut {
     fn set(&mut self, knob: f32);
     fn run(&mut self, x: &mut [f32]);
@@ -71,6 +73,7 @@ impl Dut for TransformerDut {
     }
     fn run(&mut self, x: &mut [f32]) {
         through_buffer(x, |b| self.0.process(b));
+        self.0.end_block();
     }
     fn on(&self, knob: f32) -> bool {
         knob * 0.6 >= 0.01 // saturation_amount = param * 0.6, off when < 0.01
@@ -90,6 +93,7 @@ impl Dut for PultecDut {
     }
     fn run(&mut self, x: &mut [f32]) {
         through_buffer(x, |b| self.0.process(b));
+        self.0.end_block();
     }
     fn on(&self, knob: f32) -> bool {
         knob > 0.01 // `tube_stage` returns early when tube_drive <= 0.01
@@ -115,6 +119,7 @@ impl Dut for FetDut {
         for s in x.iter_mut() {
             *s = self.0.process_sample(*s, *s).0;
         }
+        self.0.end_block();
     }
     fn on(&self, knob: f32) -> bool {
         knob > 0.5
@@ -134,6 +139,7 @@ impl Dut for SheenDut {
     }
     fn run(&mut self, x: &mut [f32]) {
         through_buffer(x, |b| self.0.process(b));
+        self.0.end_block();
     }
     fn on(&self, knob: f32) -> bool {
         knob > 1.0e-6 // warmth_active = effect > 1e-6
@@ -337,5 +343,144 @@ fn saturation_onoff_phase_and_step_report() {
                 );
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Modules skipped for a while (removed from the chain, ButterComp2 on another model, global
+// bypass) must not replay old audio from their delayed-dry rings when they return.
+// ---------------------------------------------------------------------------------------------
+
+use crate::BusChannelStrip;
+
+/// Loud blocks fed through the stage while on, blocks it is skipped for, and how many of the
+/// first output samples after returning (latency + a margin) must be silent.
+const LOUD_BLOCKS: usize = 20;
+const SKIPPED_BLOCKS: usize = 8;
+const LOUD_HZ: f32 = 440.0;
+const CHECK_SAMPLES: usize = 24; // oversampler latency is 16.5 (4x) / 11 (2x), plus a few
+
+/// Drive `run(plugin, block, stage_on)` through: loud audio with the stage on, a skipped gap
+/// (only the plugin's per-block `end_saturation_block`, exactly what `process()` does for a
+/// module that did not run), then the stage off with silence in. Returns the first
+/// `CHECK_SAMPLES` output samples of the resumed block.
+///
+/// `amp` is the level of the pre-skip audio. A skipped module's own IIR state is frozen, not
+/// run down, so the Transformer's 0 dB shelf pair (pole/zero cancellation with f32 coefficient
+/// rounding) leaks roughly 1e-5 of the last level it saw; its test therefore uses a quiet `amp`
+/// so that leak stays far below the 1e-6 silence threshold while a stale-ring replay (the full
+/// `amp`) is still four orders of magnitude above it.
+fn resume_after_skip(
+    amp: f32,
+    mut run: impl FnMut(&mut BusChannelStrip, &mut [f32], bool),
+) -> Vec<f32> {
+    let mut plugin = BusChannelStrip::default();
+    let w = 2.0 * PI * LOUD_HZ / 44_100.0;
+    for b in 0..LOUD_BLOCKS {
+        let mut blk: Vec<f32> = (0..BLOCK)
+            .map(|n| amp * (w * (b * BLOCK + n) as f32).sin())
+            .collect();
+        run(&mut plugin, &mut blk, true);
+        plugin.end_saturation_block(BLOCK);
+    }
+    for _ in 0..SKIPPED_BLOCKS {
+        plugin.end_saturation_block(BLOCK);
+    }
+    let mut silence = vec![0.0_f32; BLOCK];
+    run(&mut plugin, &mut silence, false);
+    plugin.end_saturation_block(BLOCK);
+    silence.truncate(CHECK_SAMPLES);
+    silence
+}
+
+fn assert_silent(name: &str, y: &[f32]) {
+    for (n, v) in y.iter().enumerate() {
+        assert!(
+            v.abs() < 1e-6,
+            "{name}: old audio replayed after the skip, sample {n} = {v}"
+        );
+    }
+}
+
+#[test]
+fn transformer_skipped_then_off_replays_nothing() {
+    let y = resume_after_skip(0.01, |p, blk, on| {
+        // Flat shelves, no compression: only the saturation stage decides on/off.
+        let sat = if on { 1.0 } else { 0.0 };
+        p.transformer.update_parameters(
+            TransformerModel::Vintage,
+            0.0,
+            sat,
+            0.0,
+            sat,
+            0.0,
+            0.0,
+            0.0,
+            false,
+        );
+        through_buffer(blk, |b| p.transformer.process(b));
+    });
+    assert_silent("Transformer (removed from chain)", &y);
+}
+
+#[test]
+fn pultec_tube_skipped_then_off_replays_nothing() {
+    let y = resume_after_skip(0.8, |p, blk, on| {
+        let drive = if on { 1.0 } else { 0.0 };
+        p.pultec.update_parameters(
+            60.0, 0.0, 0.67, 200.0, 0.0, 0.5, 8000.0, 0.0, 0.5, 10000.0, 0.0, drive,
+        );
+        through_buffer(blk, |b| p.pultec.process(b));
+    });
+    assert_silent("Pultec tube (removed from chain)", &y);
+}
+
+#[test]
+fn buttercomp2_fet_skipped_then_off_replays_nothing() {
+    // Skipped = another ButterComp2 model selected, so the FET compressor is not run at all.
+    let y = resume_after_skip(0.8, |p, blk, on| {
+        let ratio = if on { FetRatio::All } else { FetRatio::R20 };
+        p.fet_compressor
+            .update_parameters(0.0, 0.0, 0.1, 100.0, ratio, false, 20.0);
+        through_buffer(blk, |b| p.fet_compressor.process(b));
+    });
+    assert_silent("ButterComp2 FET (model switched away)", &y);
+}
+
+#[test]
+fn sheen_warmth_skipped_then_off_replays_nothing() {
+    // Skipped = global bypass, which returns before Sheen runs.
+    let y = resume_after_skip(0.8, |p, blk, on| {
+        let warmth = if on { 1.0 } else { 0.0 };
+        p.sheen.update_parameters(
+            false, 0.0, true, 0.0, true, 0.0, true, warmth, false, false, 0.0, true,
+        );
+        through_buffer(blk, |b| p.sheen.process(b));
+    });
+    assert_silent("Sheen WARMTH (global bypass)", &y);
+}
+
+/// Without the skip, the same sequence must still deliver the delayed audio (guards against
+/// the bookkeeping invalidating a module that is being fed every block).
+#[test]
+fn fed_every_block_is_never_invalidated() {
+    let mut plugin = BusChannelStrip::default();
+    let latency = 16.5_f32;
+    let w = 2.0 * PI * 440.0 / 44_100.0;
+    let total = 40 * BLOCK;
+    let x: Vec<f32> = (0..total).map(|n| 0.8 * (w * n as f32).sin()).collect();
+    let mut y = x.clone();
+    for blk in y.chunks_mut(BLOCK) {
+        plugin
+            .fet_compressor
+            .update_parameters(0.0, 0.0, 0.1, 100.0, FetRatio::R20, false, 20.0);
+        through_buffer(blk, |b| plugin.fet_compressor.process(b));
+        plugin.end_saturation_block(BLOCK);
+    }
+    // Stage off: output is the input delayed by 16.5 samples (below the compressor threshold
+    // at 0 dBFS the gain is unity), so it must track a sine delayed by `latency`.
+    for (n, &got) in y.iter().enumerate().skip(total - 4 * BLOCK) {
+        let want = 0.8 * (w * (n as f32 - latency)).sin();
+        assert!((got - want).abs() < 2e-3, "sample {n}: {got} vs {want}");
     }
 }
