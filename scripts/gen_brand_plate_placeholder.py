@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Generate the PLACEHOLDER brushed-brass brand plate PNGs.
+"""Blender-free FALLBACK generator for the brushed-brass brand plate PNGs.
 
-Phase 5 prototype stand-in for the Blender render (see design-cpu-performance.md
-section 7). It exists to prove the embed/load/display/hover/zoom path end to end;
-replace the three PNGs in assets/ui/ with the real render (same file names, same
+The real art is rendered by scripts/render_brand_plate.py (Blender); use this only when
+Blender is unavailable. Same file names and pixel size, so either source drops in:
+the three PNGs in assets/ui/ are the only interface (same file names, same
 pixel size) and nothing in the Rust code changes.
 
 Deterministic (fixed seed), so re-running it produces byte-identical files.

@@ -5,9 +5,10 @@
 //! Registration uses [`ImageRetentionPolicy::Forever`]: vizia otherwise drops an image that no
 //! view used for a frame, and the hover/active plate variants are unused most of the time.
 //!
-//! The current PNGs are placeholders from `scripts/gen_brand_plate_placeholder.py`. To swap in
-//! the real Blender render, overwrite the files in `assets/ui/` with the same names and pixel
-//! size; no code changes are needed.
+//! The plate PNGs are rendered by `scripts/render_brand_plate.py` (Blender 5.x, Cycles CPU,
+//! fixed seed): `blender -b -P scripts/render_brand_plate.py -- --out assets/ui`. Any other
+//! source works too as long as the file names and pixel size stay the same; no code changes
+//! are needed. `scripts/gen_brand_plate_placeholder.py` is the Blender-free fallback.
 //!
 //! Adding an asset: put the PNG in `assets/ui/`, add a [`UiImage`] row to [`IMAGES`], reference
 //! the key from `styles.rs`. The tests below fail if a row has no valid PNG or no CSS user.
