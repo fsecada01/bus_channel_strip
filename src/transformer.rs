@@ -6,10 +6,12 @@ use biquad::{Biquad, DirectForm1, Type};
 use nice_plug::buffer::Buffer;
 use nice_plug::prelude::Enum;
 
-/// Oversampling factor for the transformer saturation stage. 4× = 2 halfband
-/// stages (23 taps each, ~16 sample delay at native rate). 4× is the sweet
-/// spot: enough headroom that the 2nd and 3rd harmonics of a -3 dB signal at
-/// half-Nyquist do not fold back, without the CPU cost of 8×/16×.
+/// Maximum oversampling factor for the transformer saturation stage; it sizes the stack
+/// scratch. The factor in use is `saturation_os_factor(sample_rate)`: 4× below 88.2 kHz
+/// (2 halfband stages, 23 taps each, ~16 sample delay at native rate), 2× from there up
+/// (ADR-0017). 4× is the sweet spot at base rates: enough headroom that the 2nd and 3rd
+/// harmonics of a -3 dB signal at half-Nyquist do not fold back, without the CPU cost of
+/// 8×/16×.
 const TRANSFORMER_OS_FACTOR: usize = 4;
 
 /// Transformer-loading compressor: peak level above which gain reduction starts.
@@ -341,8 +343,8 @@ impl TransformerModule {
     /// Process audio buffer through transformer module
     pub fn process(&mut self, buffer: &mut Buffer) {
         // Stack scratch for the oversampled saturation path. Reused across
-        // every sample; the oversampler writes `TRANSFORMER_OS_FACTOR` values
-        // in and reads them back before the next call overwrites.
+        // every sample; the oversampler writes up to `TRANSFORMER_OS_FACTOR` values
+        // (the run-time factor, 2 or 4) in and reads them back before the next call overwrites.
         let mut scratch = [0.0_f32; TRANSFORMER_OS_FACTOR];
         for mut samples in buffer.iter_samples() {
             for (ch, sample) in samples.iter_mut().enumerate() {

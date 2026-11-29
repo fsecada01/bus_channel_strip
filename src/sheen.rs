@@ -9,7 +9,7 @@
 //!
 //! ```text
 //! [in] -> BODY (low shelf) -> PRESENCE (peak) -> AIR (high shelf)
-//!      -> WARMTH (Inflator polynomial @ 4x oversample)
+//!      -> WARMTH (Inflator polynomial @ 4x oversample, 2x from 88.2 kHz up)
 //!      -> WIDTH (M/S side-only HPF + high shelf)
 //!      -> [out]
 //! ```
@@ -367,7 +367,7 @@ impl SheenModule {
                 r = self.air.run_ch(r, 1);
             }
 
-            // ── WARMTH ─ Inflator-style polynomial @ 4× oversample ──────
+            // ── WARMTH ─ Inflator-style polynomial @ 4× (2× from 88.2 kHz) oversample ──
             // Skip the whole stage when effect is at-or-below noise floor;
             // saves the polynomial and the oversampler hop on the dry path.
             if warmth_active {
@@ -530,9 +530,10 @@ impl SheenModule {
         }
     }
 
-    /// 4× oversampled Inflator pass for one channel. Upsamples through the
+    /// Oversampled Inflator pass for one channel (4× below 88.2 kHz, 2× from there up;
+    /// ADR-0017). Upsamples through the
     /// shared Kaiser-windowed halfband FIR cascade, applies the Inflator
-    /// transfer function (with per-sample wet/dry mix) at the 4× rate, then
+    /// transfer function (with per-sample wet/dry mix) at the oversampled rate, then
     /// downsamples back — same pattern as Pultec's tube stage and
     /// Transformer's saturation core, replacing the legacy 2×
     /// linear-interpolation-up / 1-pole-IIR-down scheme.

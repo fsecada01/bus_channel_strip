@@ -14,8 +14,9 @@ pub const MAX_OS_STAGES: usize = 4; // 2^4 = 16× max
 /// Oversampling factor of the saturation stages (Transformer, Pultec tube, FET all-buttons,
 /// Sheen WARMTH) at host rates below [`ADAPTIVE_OS_MIN_RATE_HZ`]: the v2.0 4× floor (#14).
 pub const SATURATION_OS_BASE_FACTOR: usize = 4;
-/// Host sample rate from which the saturation stages run at 2× instead of 4×. Sits just under
-/// 88.2 kHz so a host that reports 88 199.99 still lands on the high-rate side.
+/// Host sample rate from which the saturation stages run at 2× instead of 4×. Any value up to
+/// 88 199.99 puts 88.2 kHz and above on the 2× side; 88 000 leaves a little margin for hosts
+/// that report a slightly low rate.
 pub const ADAPTIVE_OS_MIN_RATE_HZ: f32 = 88_000.0;
 
 /// Oversampling factor for the saturation stages at `sample_rate`: 4× normally, 2× from 88.2 kHz
@@ -408,7 +409,6 @@ impl Oversampler {
                 .sum::<f32>()
     }
 
-    #[allow(dead_code)]
     pub fn factor(&self) -> usize {
         self.factor
     }

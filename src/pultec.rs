@@ -6,9 +6,10 @@ use realfft::num_complex::Complex;
 use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
 use std::sync::Arc;
 
-/// Oversampling factor for the tube saturation stage. 4× (2 halfband stages)
-/// brings the 2nd/3rd-order harmonic energy of a pushed signal below
-/// fold-back threshold while remaining cheap enough for an always-on EQ.
+/// Maximum oversampling factor for the tube saturation stage; it sizes the stack scratch.
+/// The factor in use is `saturation_os_factor(sample_rate)`: 4× (2 halfband stages) below
+/// 88.2 kHz, 2× from there up (ADR-0017). 4× brings the 2nd/3rd-order harmonic energy of a
+/// pushed signal below fold-back threshold while remaining cheap enough for an always-on EQ.
 const PULTEC_TUBE_OS_FACTOR: usize = 4;
 
 /// Number of EQ stages in the linear chain (LF boost shelf, LF resonant
@@ -673,8 +674,8 @@ impl PultecEQ {
     }
 
     /// Tube saturation — the one intentional nonlinearity in this module.
-    /// Run through a 4× halfband oversampler so the tanh harmonics do not
-    /// fold back into the audible range.
+    /// Run through a halfband oversampler (4× below 88.2 kHz, 2× above; ADR-0017) so the
+    /// tanh harmonics do not fold back into the audible range.
     #[inline]
     fn tube_stage(&mut self, s: f32, ch: usize, scratch: &mut [f32; PULTEC_TUBE_OS_FACTOR]) -> f32 {
         if self.tube_drive <= 0.01 {

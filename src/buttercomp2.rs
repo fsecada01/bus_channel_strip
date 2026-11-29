@@ -4,8 +4,9 @@ use biquad::{Biquad, DirectForm1, Type};
 use nice_plug::buffer::Buffer;
 use nice_plug::prelude::Enum;
 
-/// Oversampling factor for the FET All-Buttons second-harmonic saturation.
-/// 4× is enough to keep 2nd/3rd-harmonic of full-bandwidth content out of the
+/// Maximum oversampling factor for the FET All-Buttons second-harmonic saturation; it sizes
+/// the stack scratch. The factor in use is `saturation_os_factor(sample_rate)`: 4× below
+/// 88.2 kHz, 2× from there up (ADR-0017). 4× is enough to keep 2nd/3rd-harmonic of full-bandwidth content out of the
 /// audible fold-back zone; the saturation is only engaged in All-Buttons
 /// mode so the CPU cost is localised.
 const FET_ALL_BUTTONS_OS_FACTOR: usize = 4;
@@ -332,7 +333,8 @@ impl FetCompressor {
         let mut out_r = driven_r * gr_linear;
 
         // Stage 5 — All-Buttons second-harmonic injection (odd-order
-        // saturation, asymmetric). Run through a 4× halfband oversampler so
+        // saturation, asymmetric). Run through a halfband oversampler (4× below
+        // 88.2 kHz, 2× above; ADR-0017) so
         // the `x²·sign(x)` nonlinearity's 3rd-harmonic energy doesn't alias
         // into the audible band for content near Nyquist.
         if is_all_buttons {

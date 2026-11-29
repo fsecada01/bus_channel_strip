@@ -354,8 +354,8 @@ mod perf_baseline {
     }
 
     /// Denormal cliff check: loud program, then digital silence, timed per half second, with
-    /// flush-to-zero cleared and then set on the audio thread. Haas is left out because its
-    /// `process()` sets FTZ/DAZ itself, which would hide the difference.
+    /// flush-to-zero cleared and then set on the audio thread (FTZ and DAZ together, `0x8040`;
+    /// the shipped build gets FTZ only, via nice-plug's `unsafe_flush_denormals`).
     #[cfg(target_arch = "x86_64")]
     #[allow(deprecated)] // `_mm_{get,set}csr`: the stable way to toggle FTZ here
     #[test]
