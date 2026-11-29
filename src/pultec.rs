@@ -1,5 +1,5 @@
 use crate::detune::{micro_detune_pair, DetuneRng};
-use crate::oversampler::{saturation_os_factor, Oversampler};
+use crate::oversampler::{saturation_os_factor, Oversampler, SATURATION_OS_MAX_FACTOR};
 use crate::svf::{SvfCoefficients, SvfType, TptSvf};
 use nice_plug::buffer::Buffer;
 use realfft::num_complex::Complex;
@@ -10,7 +10,7 @@ use std::sync::Arc;
 /// The factor in use is `saturation_os_factor(sample_rate)`: 4× (2 halfband stages) below
 /// 88.2 kHz, 2× from there up (ADR-0017). 4× brings the 2nd/3rd-order harmonic energy of a
 /// pushed signal below fold-back threshold while remaining cheap enough for an always-on EQ.
-const PULTEC_TUBE_OS_FACTOR: usize = 4;
+const PULTEC_TUBE_OS_MAX: usize = SATURATION_OS_MAX_FACTOR;
 
 /// Number of EQ stages in the linear chain (LF boost shelf, LF resonant
 /// bump, LF cut shelf, HF boost bell, HF cut shelf).
@@ -337,7 +337,8 @@ impl PultecEQ {
     pub fn new(sample_rate: f32) -> Self {
         // Oversamplers are used inline (one sample in → one sample out), so
         // `max_block_size = 1` keeps their scratch buffers at 16 samples.
-        let make_os = || Oversampler::new_at_factor(saturation_os_factor(sample_rate), 1);
+        let os_factor = saturation_os_factor(sample_rate);
+        let make_os = || Oversampler::new_at_factor(os_factor, 1);
         let flat = || [TptSvf::flat(), TptSvf::flat()];
 
         let mut detune_rng = DetuneRng::seed_from_entropy();
@@ -677,7 +678,7 @@ impl PultecEQ {
     /// Run through a halfband oversampler (4× below 88.2 kHz, 2× above; ADR-0017) so the
     /// tanh harmonics do not fold back into the audible range.
     #[inline]
-    fn tube_stage(&mut self, s: f32, ch: usize, scratch: &mut [f32; PULTEC_TUBE_OS_FACTOR]) -> f32 {
+    fn tube_stage(&mut self, s: f32, ch: usize, scratch: &mut [f32; PULTEC_TUBE_OS_MAX]) -> f32 {
         if self.tube_drive <= 0.01 {
             return s;
         }
@@ -688,12 +689,11 @@ impl PultecEQ {
         } else {
             &mut self.tube_os_r
         };
-        let factor;
+        let factor = os.factor();
         {
             let up = os.upsample(s, 0);
             // libm `tanh` on purpose: A/B-measured faster than `shaping::fast_tanh` at this
             // 4-sample call shape (Phase 2, perf/oversampler-polyphase).
-            factor = up.len();
             for i in 0..factor {
                 scratch[i] = up[i].tanh() * scale;
             }
@@ -703,7 +703,7 @@ impl PultecEQ {
 
     /// Process audio buffer through Pultec EQ
     pub fn process(&mut self, buffer: &mut Buffer) {
-        let mut scratch = [0.0_f32; PULTEC_TUBE_OS_FACTOR];
+        let mut scratch = [0.0_f32; PULTEC_TUBE_OS_MAX];
 
         if self.linear_phase {
             self.redesign_kernel_if_dirty();
@@ -1267,17 +1267,17 @@ mod tests {
         );
         // Run 2048 samples of a sine at ~0.3·Nyquist directly through the
         // oversampled saturation block.
-        let mut os = Oversampler::new_at_factor(PULTEC_TUBE_OS_FACTOR, 1);
-        let mut scratch = [0.0_f32; PULTEC_TUBE_OS_FACTOR];
+        let mut os = Oversampler::new_at_factor(PULTEC_TUBE_OS_MAX, 1);
+        let mut scratch = [0.0_f32; PULTEC_TUBE_OS_MAX];
         let drive_amount = eq.tube_drive * 0.3;
         let scale = 1.0 + drive_amount * 0.2;
         for i in 0..2048 {
             let x = (2.0 * core::f32::consts::PI * 0.3 * i as f32).sin();
             let up = os.upsample(x, 0);
-            for k in 0..PULTEC_TUBE_OS_FACTOR {
+            for k in 0..PULTEC_TUBE_OS_MAX {
                 scratch[k] = up[k].tanh() * scale;
             }
-            let y = os.downsample(&scratch[..PULTEC_TUBE_OS_FACTOR], 0);
+            let y = os.downsample(&scratch[..PULTEC_TUBE_OS_MAX], 0);
             assert!(y.is_finite(), "non-finite sample {y} at i={i}");
             assert!(y.abs() < 2.0, "implausibly large sample {y} at i={i}");
         }
@@ -1298,7 +1298,7 @@ mod tests {
             eq.update_parameters(
                 100.0, 0.0, 0.67, 100.0, 0.0, 0.5, 8000.0, 0.0, 0.5, 10000.0, 0.0, 1.0,
             );
-            let mut scratch = [0.0_f32; PULTEC_TUBE_OS_FACTOR];
+            let mut scratch = [0.0_f32; PULTEC_TUBE_OS_MAX];
             for i in 0..2048 {
                 let x = (2.0 * core::f32::consts::PI * 0.15 * i as f32).sin();
                 let y = eq.tube_stage(x, 0, &mut scratch);

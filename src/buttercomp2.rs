@@ -1,4 +1,4 @@
-use crate::oversampler::{saturation_os_factor, Oversampler};
+use crate::oversampler::{saturation_os_factor, Oversampler, SATURATION_OS_MAX_FACTOR};
 use crate::shaping::biquad_coeffs;
 use biquad::{Biquad, DirectForm1, Type};
 use nice_plug::buffer::Buffer;
@@ -9,7 +9,7 @@ use nice_plug::prelude::Enum;
 /// 88.2 kHz, 2× from there up (ADR-0017). 4× is enough to keep 2nd/3rd-harmonic of full-bandwidth content out of the
 /// audible fold-back zone; the saturation is only engaged in All-Buttons
 /// mode so the CPU cost is localised.
-const FET_ALL_BUTTONS_OS_FACTOR: usize = 4;
+const FET_ALL_BUTTONS_OS_MAX: usize = SATURATION_OS_MAX_FACTOR;
 
 // ============================================================================
 // Sidechain HP Filter constants
@@ -141,6 +141,7 @@ impl FetCompressor {
         // will reconfigure them before first use.
         let flat_hp = biquad_coeffs(Type::HighPass, sample_rate, SC_HP_OFF_HZ, SC_HP_Q)
             .expect("20 Hz HP at any sample rate is always valid");
+        let os_factor = saturation_os_factor(sample_rate);
         let mut s = Self {
             sample_rate,
             envelope_db: 0.0,
@@ -162,8 +163,8 @@ impl FetCompressor {
             sc_hp_l: DirectForm1::<f32>::new(flat_hp),
             sc_hp_r: DirectForm1::<f32>::new(flat_hp),
             cached_sc_hp_hz: f32::NAN,
-            sat_os_l: Oversampler::new_at_factor(saturation_os_factor(sample_rate), 1),
-            sat_os_r: Oversampler::new_at_factor(saturation_os_factor(sample_rate), 1),
+            sat_os_l: Oversampler::new_at_factor(os_factor, 1),
+            sat_os_r: Oversampler::new_at_factor(os_factor, 1),
         };
         s.recompute_coefficients(0.2, 250.0, false);
         s
@@ -338,8 +339,8 @@ impl FetCompressor {
         // the `x²·sign(x)` nonlinearity's 3rd-harmonic energy doesn't alias
         // into the audible band for content near Nyquist.
         if is_all_buttons {
-            let mut scratch_l = [0.0_f32; FET_ALL_BUTTONS_OS_FACTOR];
-            let mut scratch_r = [0.0_f32; FET_ALL_BUTTONS_OS_FACTOR];
+            let mut scratch_l = [0.0_f32; FET_ALL_BUTTONS_OS_MAX];
+            let mut scratch_r = [0.0_f32; FET_ALL_BUTTONS_OS_MAX];
             let factor = self.sat_os_l.factor();
             {
                 let up_l = self.sat_os_l.upsample(out_l, 0);

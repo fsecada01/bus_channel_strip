@@ -18,7 +18,7 @@
 
 use crate::detune::{micro_detune_pair, DetuneRng};
 use crate::hysteresis::HysteresisCell;
-use crate::oversampler::{saturation_os_factor, Oversampler};
+use crate::oversampler::{saturation_os_factor, Oversampler, SATURATION_OS_MAX_FACTOR};
 use crate::shaping::{Filter, FilterType};
 use crate::svf::{SvfCoefficients, SvfType, TptSvf};
 use nice_plug::buffer::Buffer;
@@ -91,7 +91,7 @@ const INFLATOR_MAX_IN: f32 = 1.0;
 /// The polynomial generates 4th-order products (cubic+quartic); 4× keeps
 /// their alias well clear of the audible band with real stopband rejection
 /// instead of the legacy 2×/linear-interp scheme's crude suppression.
-const OS_FACTOR: usize = 4;
+const OS_MAX: usize = SATURATION_OS_MAX_FACTOR;
 
 // ============================================================================
 // SheenModule
@@ -119,7 +119,7 @@ pub struct SheenModule {
     width_shelf: TptSvf,
 
     // WARMTH oversamplers — one halfband-FIR Oversampler per channel, run
-    // inline (one sample in → OS_FACTOR samples out) like Pultec's tube
+    // inline (one sample in → OS_MAX samples out) like Pultec's tube
     // stage and Transformer's saturation core.
     warmth_os: [Oversampler; 2],
     /// Play-operator hysteresis cells (#16, ADR-0012) for the "tape"
@@ -214,10 +214,11 @@ impl SheenModule {
             WIDTH_SHELF_Q,
         );
 
-        // Oversamplers are used inline (one sample in → OS_FACTOR samples
+        // Oversamplers are used inline (one sample in → OS_MAX samples
         // out), so `max_block_size = 1` keeps their scratch buffers minimal
         // — same convention as Pultec's tube stage and Transformer's core.
-        let make_warmth_os = || Oversampler::new_at_factor(saturation_os_factor(sample_rate), 1);
+        let os_factor = saturation_os_factor(sample_rate);
+        let make_warmth_os = || Oversampler::new_at_factor(os_factor, 1);
 
         Self {
             sample_rate,
@@ -230,7 +231,7 @@ impl SheenModule {
             width_shelf: TptSvf::new(shelf_coeff),
             warmth_os: [make_warmth_os(), make_warmth_os()],
             warmth_hysteresis: std::array::from_fn(|_| {
-                HysteresisCell::new(sample_rate * saturation_os_factor(sample_rate) as f32)
+                HysteresisCell::new(sample_rate * os_factor as f32)
             }),
             warmth_was_active: false,
             tape_mode: false,
@@ -336,7 +337,7 @@ impl SheenModule {
         }
         self.warmth_was_active = warmth_active;
 
-        let mut warmth_scratch = [0.0_f32; OS_FACTOR];
+        let mut warmth_scratch = [0.0_f32; OS_MAX];
 
         for mut frame in buffer.iter_samples() {
             let mut iter = frame.iter_mut();
@@ -538,14 +539,13 @@ impl SheenModule {
     /// Transformer's saturation core, replacing the legacy 2×
     /// linear-interpolation-up / 1-pole-IIR-down scheme.
     #[inline]
-    fn process_warmth(&mut self, x: f32, ch: usize, scratch: &mut [f32; OS_FACTOR]) -> f32 {
+    fn process_warmth(&mut self, x: f32, ch: usize, scratch: &mut [f32; OS_MAX]) -> f32 {
         let mix = self.warmth_effect;
         let dry = 1.0 - mix;
 
-        let factor;
+        let factor = self.warmth_os[ch].factor();
         {
             let up = self.warmth_os[ch].upsample(x, 0);
-            factor = up.len();
             for i in 0..factor {
                 // Off still calls through with amount=0 (an exact passthrough,
                 // see HysteresisCell::process) rather than skipping the cell
@@ -580,12 +580,12 @@ fn inflator(x: f32) -> f32 {
     INFLATOR_X1 * x + INFLATOR_X2 * x2 + INFLATOR_X3 * x3 + INFLATOR_X4 * x4
 }
 
-// Compile-time assertion that the base factor stays the v2.0 4x floor (#14) and equals
-// the shared saturation policy's base. From 88.2 kHz up the factor drops to 2 (ADR-0017);
-// `OS_FACTOR` is only the maximum, which sizes the scratch array.
+// Compile-time assertion that the scratch capacity covers the shared saturation policy's base
+// factor (the v2.0 floor, #14). From 88.2 kHz up the factor drops to 2 (ADR-0017); `OS_MAX` is
+// only the maximum, which sizes the scratch array.
 const _: () = assert!(
-    OS_FACTOR == 4 && OS_FACTOR == crate::oversampler::SATURATION_OS_BASE_FACTOR,
-    "WARMTH base oversampler is the v2.0 4x floor (#14)"
+    OS_MAX >= crate::oversampler::SATURATION_OS_BASE_FACTOR,
+    "WARMTH scratch must cover the saturation base oversampling factor"
 );
 
 // ============================================================================
@@ -825,7 +825,11 @@ mod tests {
     /// already do), not the legacy 2× rate. ADR-0017: from 88.2 kHz up it runs at 2×.
     #[test]
     fn warmth_oversample_factor_is_four_below_88k_and_two_above() {
-        assert_eq!(OS_FACTOR, 4, "WARMTH must run at the v2.0 4x floor (#14)");
+        assert_eq!(
+            OS_MAX,
+            crate::oversampler::SATURATION_OS_BASE_FACTOR,
+            "WARMTH scratch capacity must match the saturation base factor (#14)"
+        );
         for (sr, expected) in [
             (44_100.0, 4),
             (48_000.0, 4),
@@ -1053,7 +1057,7 @@ mod tests {
         let mut sheen = SheenModule::new(SR);
         sheen.warmth_hysteresis[0].process(0.9, 0.6);
         sheen.reset();
-        let mut fresh = HysteresisCell::new(SR * OS_FACTOR as f32);
+        let mut fresh = HysteresisCell::new(SR * OS_MAX as f32);
         for &x in &[0.01_f32, 0.3, -0.2] {
             assert_eq!(
                 sheen.warmth_hysteresis[0].process(x, 0.6),

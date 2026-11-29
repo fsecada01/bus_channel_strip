@@ -14,6 +14,24 @@ pub const MAX_OS_STAGES: usize = 4; // 2^4 = 16× max
 /// Oversampling factor of the saturation stages (Transformer, Pultec tube, FET all-buttons,
 /// Sheen WARMTH) at host rates below [`ADAPTIVE_OS_MIN_RATE_HZ`]: the v2.0 4× floor (#14).
 pub const SATURATION_OS_BASE_FACTOR: usize = 4;
+/// Maximum run-time oversampling factor any saturation stage can use, i.e. the largest value
+/// [`saturation_os_factor`] returns. Every saturation module sizes its stack scratch array from
+/// this (`TRANSFORMER_OS_MAX`, `PULTEC_TUBE_OS_MAX`, `FET_ALL_BUTTONS_OS_MAX`, Sheen `OS_MAX`),
+/// so the arrays always fit `os.factor()` samples. It is a capacity, not the factor in use.
+pub const SATURATION_OS_MAX_FACTOR: usize = SATURATION_OS_BASE_FACTOR;
+
+// The scratch capacity must cover every factor the policy can return, and the policy factor
+// must be an oversampler-supported power of two with a 2x reduced step available.
+const _: () = assert!(
+    SATURATION_OS_MAX_FACTOR >= SATURATION_OS_BASE_FACTOR,
+    "saturation scratch capacity must cover the base oversampling factor"
+);
+const _: () = assert!(
+    SATURATION_OS_BASE_FACTOR.is_power_of_two()
+        && SATURATION_OS_BASE_FACTOR >= 2
+        && SATURATION_OS_BASE_FACTOR <= (1 << MAX_OS_STAGES),
+    "saturation base factor must be a power of two in 2..=2^MAX_OS_STAGES"
+);
 /// Host sample rate from which the saturation stages run at 2× instead of 4×. Any value up to
 /// 88 199.99 puts 88.2 kHz and above on the 2× side; 88 000 leaves a little margin for hosts
 /// that report a slightly low rate.
