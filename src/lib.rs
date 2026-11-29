@@ -13,6 +13,15 @@ mod params;
 mod perf_baseline;
 #[cfg(test)]
 mod plugin_integration_tests;
+// Characterises the on/off latency step of the inline saturation oversamplers (ignored; prints).
+#[cfg(all(
+    test,
+    feature = "transformer",
+    feature = "pultec",
+    feature = "buttercomp2",
+    feature = "sheen"
+))]
+mod saturation_onoff_tests;
 // Only consumed from `editor.rs` (gui-gated); kept testable in non-gui
 // builds too so `cargo test` always exercises preset save/load and the
 // factory preset library.
