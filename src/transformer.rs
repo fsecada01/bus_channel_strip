@@ -445,15 +445,20 @@ impl TransformerModule {
     pub fn decay_saturation_level(&mut self) {
         self.input_transformer.harmonic_state *= 0.99;
         self.output_transformer.harmonic_state *= 0.99;
-        // Only called while the module is bypassed: the delayed-dry rings stop being fed, so
-        // they must not be read back when it un-bypasses.
+    }
+
+    /// Per-block bookkeeping, called by the host once per processed block whether or not this
+    /// module ran (bypassed, removed from the chain, global bypass): a block that fed nothing
+    /// leaves both stages' delayed-dry rings stale, so they are not read back when it returns.
+    /// See [`SatDryPath::end_block`].
+    pub fn end_block(&mut self) {
         for d in self
             .input_transformer
             .dry
             .iter_mut()
             .chain(self.output_transformer.dry.iter_mut())
         {
-            d.invalidate();
+            d.end_block();
         }
     }
 }

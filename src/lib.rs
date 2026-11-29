@@ -411,7 +411,6 @@ impl BusChannelStrip {
             self.buttercomp2_gr_data
                 .value
                 .store(0.0_f32.to_bits(), Ordering::Relaxed);
-            self.fet_compressor.note_skipped();
             return;
         }
         let gr_db = match self.params.buttercomp2.comp_model.value() {
@@ -491,6 +490,29 @@ impl BusChannelStrip {
             // this is a no-op.
             self.pultec.process_bypassed(buffer);
         }
+    }
+
+    /// Close out one processed block for the four saturation stages' delayed-dry rings
+    /// (Transformer, Pultec tube, ButterComp2 FET All-Buttons, Sheen WARMTH).
+    ///
+    /// Called from every exit of `process()`, whether or not a given module ran: a module that
+    /// was skipped for the block (bypassed, absent from `module_order_*`, ButterComp2 on another
+    /// model, global bypass) did not feed its rings, and `SatDryPath::end_block` marks exactly
+    /// those stale so they never replay old audio on return. Nothing here depends on which skip
+    /// path was taken, so a new one cannot forget to invalidate.
+    fn end_saturation_block(&mut self, samples: usize) {
+        // A zero-length block feeds nothing from any module; it is not a skip.
+        if samples == 0 {
+            return;
+        }
+        #[cfg(feature = "transformer")]
+        self.transformer.end_block();
+        #[cfg(feature = "pultec")]
+        self.pultec.end_block();
+        #[cfg(feature = "buttercomp2")]
+        self.fet_compressor.end_block();
+        #[cfg(feature = "sheen")]
+        self.sheen.end_block();
     }
 
     /// Snapshot of the seven slot params, in slot order.
@@ -1208,6 +1230,7 @@ impl Plugin for BusChannelStrip {
             if self.punch_engaged() {
                 self.punch.process_bypassed(buffer);
             }
+            self.end_saturation_block(buffer.samples());
             return ProcessStatus::Normal;
         }
 
@@ -1327,6 +1350,7 @@ impl Plugin for BusChannelStrip {
             .probe
             .note_stage_peak(8, diagnostics::peak(buffer.as_slice_immutable()));
 
+        self.end_saturation_block(buffer.samples());
         ProcessStatus::Normal
     }
 }
