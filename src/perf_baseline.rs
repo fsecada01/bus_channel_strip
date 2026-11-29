@@ -353,6 +353,194 @@ mod perf_baseline {
         }
     }
 
+    /// Denormal cliff check: loud program, then digital silence, timed per half second, with
+    /// flush-to-zero cleared and then set on the audio thread (FTZ and DAZ together, `0x8040`;
+    /// the shipped build gets FTZ only, via nice-plug's `unsafe_flush_denormals`).
+    #[cfg(target_arch = "x86_64")]
+    #[allow(deprecated)] // `_mm_{get,set}csr`: the stable way to toggle FTZ here
+    #[test]
+    #[ignore = "timing harness: run explicitly with --ignored --nocapture --release"]
+    fn cpu_denormal_tail() {
+        use core::arch::x86_64::{_mm_getcsr, _mm_setcsr};
+        const FTZ_DAZ: u32 = 0x8040;
+        let mut settings = with(&[
+            ("eq_bypass", 0.0),
+            ("comp_bypass", 0.0),
+            ("pultec_bypass", 0.0),
+            ("transformer_bypass", 0.0),
+            ("punch_bypass", 0.0),
+            ("punch_oversampling", OS_8X),
+        ]);
+        settings.extend_from_slice(DYNEQ_ON);
+        settings.retain(|(id, _)| *id != "sheen_bypass");
+
+        let (src_l, src_r) = program_second();
+        let blocks_per_half_second = SAMPLE_RATE as usize / BLOCK / 2;
+        for ftz in [false, true] {
+            let mut plugin = BusChannelStrip::default();
+            set_params(&plugin, &settings);
+            let layout = BusChannelStrip::AUDIO_IO_LAYOUTS[0];
+            let config = BufferConfig {
+                sample_rate: SAMPLE_RATE,
+                min_buffer_size: None,
+                max_buffer_size: BLOCK as u32,
+                process_mode: ProcessMode::Realtime,
+            };
+            let mut ctx = TestContext {
+                transport: Transport::new(SAMPLE_RATE),
+            };
+            assert!(plugin.initialize(&layout, &config, &mut ctx));
+            plugin.reset();
+            // 2 s loud (warm-up included), then 8 s of digital silence, 20 windows of 0.5 s.
+            let mut windows: Vec<f64> = Vec::new();
+            let mut cur: Vec<f64> = Vec::new();
+            let total = 10 * 2 * blocks_per_half_second;
+            let loud_blocks = 4 * blocks_per_half_second;
+            let mut l = vec![0.0_f32; BLOCK];
+            let mut r = vec![0.0_f32; BLOCK];
+            let mut sc_l = vec![0.0_f32; BLOCK];
+            let mut sc_r = vec![0.0_f32; BLOCK];
+            for b in 0..total {
+                for i in 0..BLOCK {
+                    let j = (b * BLOCK + i) % src_l.len();
+                    let loud = b < loud_blocks;
+                    l[i] = if loud { src_l[j] } else { 0.0 };
+                    r[i] = if loud { src_r[j] } else { 0.0 };
+                    sc_l[i] = l[i];
+                    sc_r[i] = r[i];
+                }
+                let mut main = Buffer::default();
+                let mut sc = Buffer::default();
+                // SAFETY: the slices outlive both buffers, which drop at the end of this iteration.
+                unsafe {
+                    main.set_slices(BLOCK, |ss| {
+                        ss.clear();
+                        ss.push(&mut l);
+                        ss.push(&mut r);
+                    });
+                    sc.set_slices(BLOCK, |ss| {
+                        ss.clear();
+                        ss.push(&mut sc_l);
+                        ss.push(&mut sc_r);
+                    });
+                }
+                let mut aux = AuxiliaryBuffers {
+                    inputs: std::slice::from_mut(&mut sc),
+                    outputs: &mut [],
+                };
+                // SAFETY: per-thread control register; only this test thread is affected.
+                unsafe {
+                    let csr = _mm_getcsr();
+                    _mm_setcsr(if ftz { csr | FTZ_DAZ } else { csr & !FTZ_DAZ });
+                }
+                let t0 = Instant::now();
+                plugin.process(&mut main, &mut aux, &mut ctx);
+                cur.push(t0.elapsed().as_secs_f64() * 1e6);
+                std::hint::black_box(&l);
+                if cur.len() == blocks_per_half_second {
+                    cur.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                    windows.push(cur[cur.len() / 2]);
+                    cur.clear();
+                }
+            }
+            eprintln!(
+                "FTZ/DAZ {} (median us per block, 0.5 s windows; loud for the first 2 s):",
+                if ftz { "ON " } else { "OFF" }
+            );
+            for (i, w) in windows.iter().enumerate() {
+                eprint!("{w:7.1}");
+                if i % 10 == 9 {
+                    eprintln!();
+                }
+            }
+        }
+    }
+
+    /// Aliasing vs oversampling factor for a hard saturator (`tanh(4x)`), per host sample rate.
+    /// Reports the power of everything between 20 Hz and 20 kHz that is not a harmonic of the
+    /// test tone (so: aliased partials plus filter residue), in dB relative to the fundamental.
+    /// Used to decide whether the 4x stages may drop to 2x at 88.2 kHz and above.
+    #[test]
+    #[ignore = "measurement: run explicitly with --ignored --nocapture --release"]
+    fn alias_vs_factor() {
+        use realfft::RealFftPlanner;
+        const N: usize = 1 << 16;
+        const WARM: usize = 4096;
+        // Blackman-Harris 4-term window: low enough sidelobes to see -120 dB partials.
+        let window: Vec<f32> = (0..N)
+            .map(|i| {
+                let x = std::f64::consts::TAU * i as f64 / (N - 1) as f64;
+                (0.35875 - 0.48829 * x.cos() + 0.14128 * (2.0 * x).cos()
+                    - 0.01168 * (3.0 * x).cos()) as f32
+            })
+            .collect();
+        let mut planner = RealFftPlanner::<f32>::new();
+        let fft = planner.plan_fft_forward(N);
+
+        eprintln!();
+        eprintln!("aliasing of tanh(4x), 20 Hz-20 kHz, non-harmonic power in dB re fundamental");
+        eprintln!(
+            "{:>9} {:>8} {:>9} {:>9} {:>9} {:>9}",
+            "fs", "tone Hz", "1x", "2x", "4x", "16x"
+        );
+        for &fs in &[
+            44_100.0_f64,
+            48_000.0,
+            88_200.0,
+            96_000.0,
+            176_400.0,
+            192_000.0,
+        ] {
+            for &f0 in &[1_013.0_f64, 3_117.0, 7_013.0, 11_011.0] {
+                let mut row = String::new();
+                for &factor in &[1usize, 2, 4, 16] {
+                    let mut os = if factor == 1 {
+                        None
+                    } else {
+                        Some(Oversampler::new_at_factor(factor, 1))
+                    };
+                    let mut out = vec![0.0_f32; N];
+                    for n in 0..(N + WARM) {
+                        let x = (0.9 * (std::f64::consts::TAU * f0 * n as f64 / fs).sin()) as f32;
+                        let y = match os.as_mut() {
+                            None => (4.0 * x).tanh(),
+                            Some(os) => {
+                                let up: Vec<f32> = os.upsample(x, 0).to_vec();
+                                let sat: Vec<f32> = up.iter().map(|v| (4.0 * v).tanh()).collect();
+                                os.downsample(&sat, 0)
+                            }
+                        };
+                        if n >= WARM {
+                            out[n - WARM] = y;
+                        }
+                    }
+                    let mut buf: Vec<f32> = out.iter().zip(&window).map(|(a, w)| a * w).collect();
+                    let mut spec = fft.make_output_vec();
+                    fft.process(&mut buf, &mut spec).unwrap();
+                    let bin_hz = fs / N as f64;
+                    let power: Vec<f64> = spec.iter().map(|c| (c.norm_sqr()) as f64).collect();
+                    let f_bin = (f0 / bin_hz).round() as usize;
+                    let fund: f64 = (f_bin.saturating_sub(5)..=f_bin + 5)
+                        .map(|b| power[b])
+                        .sum();
+                    let lo = (20.0 / bin_hz).ceil() as usize;
+                    let hi = ((20_000.0 / bin_hz) as usize).min(power.len() - 1);
+                    let mut alias = 0.0_f64;
+                    for b in lo..=hi {
+                        // Skip bins within +-6 of any harmonic of the tone.
+                        let h = (b as f64 * bin_hz / f0).round();
+                        let near = (b as f64 * bin_hz - h * f0).abs() / bin_hz <= 6.0;
+                        if !near {
+                            alias += power[b];
+                        }
+                    }
+                    row.push_str(&format!(" {:>8.1}", 10.0 * (alias / fund).log10()));
+                }
+                eprintln!("{fs:>9.0} {f0:>8.0}{row}");
+            }
+        }
+    }
+
     /// libm `tanhf` vs `fast_tanh`, per element, in the two shapes the plugin uses it in:
     /// a contiguous block (auto-vectorizable) and one value at a time through `black_box`
     /// (forced scalar, as when it sits inside a stateful per-sample loop).

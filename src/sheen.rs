@@ -9,7 +9,7 @@
 //!
 //! ```text
 //! [in] -> BODY (low shelf) -> PRESENCE (peak) -> AIR (high shelf)
-//!      -> WARMTH (Inflator polynomial @ 4x oversample)
+//!      -> WARMTH (Inflator polynomial @ 4x oversample, 2x from 88.2 kHz up)
 //!      -> WIDTH (M/S side-only HPF + high shelf)
 //!      -> [out]
 //! ```
@@ -18,7 +18,7 @@
 
 use crate::detune::{micro_detune_pair, DetuneRng};
 use crate::hysteresis::HysteresisCell;
-use crate::oversampler::Oversampler;
+use crate::oversampler::{saturation_os_factor, Oversampler};
 use crate::shaping::{Filter, FilterType};
 use crate::svf::{SvfCoefficients, SvfType, TptSvf};
 use nice_plug::buffer::Buffer;
@@ -84,7 +84,7 @@ const INFLATOR_X4: f32 = -0.0625;
 const INFLATOR_MIN_IN: f32 = -1.5;
 const INFLATOR_MAX_IN: f32 = 1.0;
 
-/// 4× oversampling for the warmth shaper, routed through the same
+/// Base (below 88.2 kHz) 4× oversampling for the warmth shaper, routed through the same
 /// Kaiser-windowed halfband FIR cascade (`crate::oversampler::Oversampler`)
 /// used by ButterComp2/Pultec/Transformer — the v2.0 DSP-track floor for
 /// every nonlinear module (see `docs/V2_ROADMAP.md` §3.1, tracked in #14).
@@ -217,7 +217,7 @@ impl SheenModule {
         // Oversamplers are used inline (one sample in → OS_FACTOR samples
         // out), so `max_block_size = 1` keeps their scratch buffers minimal
         // — same convention as Pultec's tube stage and Transformer's core.
-        let make_warmth_os = || Oversampler::new_at_factor(OS_FACTOR, 1);
+        let make_warmth_os = || Oversampler::new_at_factor(saturation_os_factor(sample_rate), 1);
 
         Self {
             sample_rate,
@@ -230,7 +230,7 @@ impl SheenModule {
             width_shelf: TptSvf::new(shelf_coeff),
             warmth_os: [make_warmth_os(), make_warmth_os()],
             warmth_hysteresis: std::array::from_fn(|_| {
-                HysteresisCell::new(sample_rate * OS_FACTOR as f32)
+                HysteresisCell::new(sample_rate * saturation_os_factor(sample_rate) as f32)
             }),
             warmth_was_active: false,
             tape_mode: false,
@@ -367,7 +367,7 @@ impl SheenModule {
                 r = self.air.run_ch(r, 1);
             }
 
-            // ── WARMTH ─ Inflator-style polynomial @ 4× oversample ──────
+            // ── WARMTH ─ Inflator-style polynomial @ 4× (2× from 88.2 kHz) oversample ──
             // Skip the whole stage when effect is at-or-below noise floor;
             // saves the polynomial and the oversampler hop on the dry path.
             if warmth_active {
@@ -530,9 +530,10 @@ impl SheenModule {
         }
     }
 
-    /// 4× oversampled Inflator pass for one channel. Upsamples through the
+    /// Oversampled Inflator pass for one channel (4× below 88.2 kHz, 2× from there up;
+    /// ADR-0017). Upsamples through the
     /// shared Kaiser-windowed halfband FIR cascade, applies the Inflator
-    /// transfer function (with per-sample wet/dry mix) at the 4× rate, then
+    /// transfer function (with per-sample wet/dry mix) at the oversampled rate, then
     /// downsamples back — same pattern as Pultec's tube stage and
     /// Transformer's saturation core, replacing the legacy 2×
     /// linear-interpolation-up / 1-pole-IIR-down scheme.
@@ -541,9 +542,11 @@ impl SheenModule {
         let mix = self.warmth_effect;
         let dry = 1.0 - mix;
 
+        let factor;
         {
             let up = self.warmth_os[ch].upsample(x, 0);
-            for i in 0..OS_FACTOR {
+            factor = up.len();
+            for i in 0..factor {
                 // Off still calls through with amount=0 (an exact passthrough,
                 // see HysteresisCell::process) rather than skipping the cell
                 // entirely, so y_prev keeps tracking the live signal instead
@@ -554,7 +557,7 @@ impl SheenModule {
                 scratch[i] = dry * up[i] + mix * shaped;
             }
         }
-        self.warmth_os[ch].downsample(&scratch[..OS_FACTOR], 0)
+        self.warmth_os[ch].downsample(&scratch[..factor], 0)
     }
 }
 
@@ -577,11 +580,12 @@ fn inflator(x: f32) -> f32 {
     INFLATOR_X1 * x + INFLATOR_X2 * x2 + INFLATOR_X3 * x3 + INFLATOR_X4 * x4
 }
 
-// Compile-time assertion that the oversample factor stays a value the
-// Oversampler cascade (crate::oversampler) actually supports (1/2/4/8/16).
+// Compile-time assertion that the base factor stays the v2.0 4x floor (#14) and equals
+// the shared saturation policy's base. From 88.2 kHz up the factor drops to 2 (ADR-0017);
+// `OS_FACTOR` is only the maximum, which sizes the scratch array.
 const _: () = assert!(
-    OS_FACTOR == 4,
-    "WARMTH oversampler is the v2.0 4x floor (#14)"
+    OS_FACTOR == 4 && OS_FACTOR == crate::oversampler::SATURATION_OS_BASE_FACTOR,
+    "WARMTH base oversampler is the v2.0 4x floor (#14)"
 );
 
 // ============================================================================
@@ -818,10 +822,24 @@ mod tests {
 
     /// v2.0 DSP track (#14): WARMTH must run at the 4× internal-oversampling
     /// floor like every other nonlinear module (ButterComp2/Pultec/Transformer
-    /// already do), not the legacy 2× rate.
+    /// already do), not the legacy 2× rate. ADR-0017: from 88.2 kHz up it runs at 2×.
     #[test]
-    fn warmth_oversample_factor_is_four() {
+    fn warmth_oversample_factor_is_four_below_88k_and_two_above() {
         assert_eq!(OS_FACTOR, 4, "WARMTH must run at the v2.0 4x floor (#14)");
+        for (sr, expected) in [
+            (44_100.0, 4),
+            (48_000.0, 4),
+            (88_200.0, 2),
+            (96_000.0, 2),
+            (192_000.0, 2),
+        ] {
+            assert_eq!(saturation_os_factor(sr), expected, "sample rate {sr}");
+            assert_eq!(
+                SheenModule::new(sr).warmth_os[0].factor(),
+                expected,
+                "sample rate {sr}"
+            );
+        }
     }
 
     /// Hit the WARMTH oversampler with a hot, near-Nyquist, full-effect

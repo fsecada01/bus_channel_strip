@@ -187,26 +187,11 @@ impl HaasModule {
 
     /// Process a stereo buffer in place. Lock-free, allocation-free.
     pub fn process(&mut self, buffer: &mut Buffer) {
-        // Flush-to-zero + denormals-are-zero for this thread. The named
-        // `_MM_SET_*` helpers are deprecated / absent in recent `core::arch`,
-        // so we OR the bits into MXCSR directly:
-        //   FTZ = bit 15 (0x8000)
-        //   DAZ = bit 6  (0x0040)
-        //
-        // SAFETY: These are per-thread CPU control flags. The audio callback
-        // is the only caller; rewriting on every buffer is idempotent.
-        // Leaving them set between callbacks is safe — FTZ/DAZ affect only
-        // denormal precision, never correctness of well-scaled audio.
-        #[cfg(target_arch = "x86_64")]
-        #[allow(deprecated)]
-        // `_mm_getcsr`/`_mm_setcsr` are soft-deprecated in favour of inline
-        // asm, but they remain the portable, stable way to toggle FTZ/DAZ
-        // on stable Rust. Allowed locally to avoid polluting the crate.
-        unsafe {
-            use core::arch::x86_64::{_mm_getcsr, _mm_setcsr};
-            const FTZ_DAZ: u32 = 0x8040;
-            _mm_setcsr(_mm_getcsr() | FTZ_DAZ);
-        }
+        // Denormals: the plugin wrapper turns on flush-to-zero around the whole
+        // process() call (nice-plug `unsafe_flush_denormals`, scoped and restored),
+        // and the per-sample dither below keeps the delay lines out of the range.
+        // This module used to write MXCSR itself, which also left DAZ set on the
+        // host's audio thread after the plugin returned.
 
         for mut frame in buffer.iter_samples() {
             let mut iter = frame.iter_mut();
