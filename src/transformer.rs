@@ -1,6 +1,6 @@
 use crate::detune::{micro_detune_pair, DetuneRng};
 use crate::hysteresis::HysteresisCell;
-use crate::oversampler::{saturation_os_factor, Oversampler};
+use crate::oversampler::{saturation_os_factor, Oversampler, SATURATION_OS_MAX_FACTOR};
 use crate::shaping::{biquad_coeffs, fast_tanh, one_pole_coeff};
 use biquad::{Biquad, DirectForm1, Type};
 use nice_plug::buffer::Buffer;
@@ -12,7 +12,7 @@ use nice_plug::prelude::Enum;
 /// (ADR-0017). 4× is the sweet spot at base rates: enough headroom that the 2nd and 3rd
 /// harmonics of a -3 dB signal at half-Nyquist do not fold back, without the CPU cost of
 /// 8×/16×.
-const TRANSFORMER_OS_FACTOR: usize = 4;
+const TRANSFORMER_OS_MAX: usize = SATURATION_OS_MAX_FACTOR;
 
 /// Transformer-loading compressor: peak level above which gain reduction starts.
 const COMPRESSION_THRESHOLD: f32 = 0.7;
@@ -109,8 +109,11 @@ pub enum TransformerModel {
 }
 
 impl TransformerStage {
-    fn new(sample_rate: f32) -> Self {
-        let oversampled_rate = sample_rate * saturation_os_factor(sample_rate) as f32;
+    /// `os_factor` is the run-time saturation oversampling factor, derived once by the caller
+    /// (`saturation_os_factor(sample_rate)`) and shared with the stage's oversamplers so the
+    /// hysteresis clock and the oversampler can never disagree.
+    fn new(sample_rate: f32, os_factor: usize) -> Self {
+        let oversampled_rate = sample_rate * os_factor as f32;
         Self {
             saturation_amount: 0.0,
             drive_gain: 1.0,
@@ -149,7 +152,7 @@ impl TransformerStage {
         ch: usize,
         hysteresis_bypass: bool,
         os: &mut Oversampler,
-        scratch: &mut [f32; TRANSFORMER_OS_FACTOR],
+        scratch: &mut [f32; TRANSFORMER_OS_MAX],
     ) -> f32 {
         let saturated = if self.saturation_amount < 0.01 {
             // #22: decay the saturation meter toward silence while this stage
@@ -160,8 +163,8 @@ impl TransformerStage {
             let driven_signal = input * self.drive_gain;
 
             // Oversampled saturation: upsample → hysteresis → pointwise nonlinearity → downsample.
+            let factor = os.factor();
             let up = os.upsample(driven_signal, 0);
-            let factor = up.len();
             for i in 0..factor {
                 // Bypass still calls through with amount=0 (an exact
                 // passthrough, see HysteresisCell::process) so the cell keeps
@@ -222,15 +225,16 @@ impl TransformerModule {
         // Oversamplers are called once per sample (inline use), so
         // `max_block_size = 1` is sufficient — each upsample/downsample pair
         // writes into buffer[0..factor] (4 below 88.2 kHz, 2 from there up).
-        let make_os = || Oversampler::new_at_factor(saturation_os_factor(sample_rate), 1);
+        let os_factor = saturation_os_factor(sample_rate);
+        let make_os = || Oversampler::new_at_factor(os_factor, 1);
 
         let mut detune_rng = DetuneRng::seed_from_entropy();
         let detune = micro_detune_pair(&mut detune_rng);
 
         Self {
             sample_rate,
-            input_transformer: TransformerStage::new(sample_rate),
-            output_transformer: TransformerStage::new(sample_rate),
+            input_transformer: TransformerStage::new(sample_rate, os_factor),
+            output_transformer: TransformerStage::new(sample_rate, os_factor),
             low_shelf: [
                 DirectForm1::<f32>::new(flat_coeff),
                 DirectForm1::<f32>::new(flat_coeff),
@@ -343,9 +347,9 @@ impl TransformerModule {
     /// Process audio buffer through transformer module
     pub fn process(&mut self, buffer: &mut Buffer) {
         // Stack scratch for the oversampled saturation path. Reused across
-        // every sample; the oversampler writes up to `TRANSFORMER_OS_FACTOR` values
+        // every sample; the oversampler writes up to `TRANSFORMER_OS_MAX` values
         // (the run-time factor, 2 or 4) in and reads them back before the next call overwrites.
-        let mut scratch = [0.0_f32; TRANSFORMER_OS_FACTOR];
+        let mut scratch = [0.0_f32; TRANSFORMER_OS_MAX];
         for mut samples in buffer.iter_samples() {
             for (ch, sample) in samples.iter_mut().enumerate() {
                 let ch = ch.min(1);
@@ -589,8 +593,8 @@ mod tests {
 
     /// Run a sine through one stage (channel 0); returns the last `4800` samples.
     fn stage_tail(stage: &mut TransformerStage, amp: f32, freq: f32, bypass: bool) -> Vec<f32> {
-        let mut os = Oversampler::new_at_factor(TRANSFORMER_OS_FACTOR, 1);
-        let mut scratch = [0.0_f32; TRANSFORMER_OS_FACTOR];
+        let mut os = Oversampler::new_at_factor(TRANSFORMER_OS_MAX, 1);
+        let mut scratch = [0.0_f32; TRANSFORMER_OS_MAX];
         let n = 24_000;
         let out: Vec<f32> = (0..n)
             .map(|i| {
@@ -675,7 +679,7 @@ mod tests {
     #[test]
     fn test_quiet_signal_survives_saturation() {
         let run = |bypass| {
-            let mut stage = TransformerStage::new(SR);
+            let mut stage = TransformerStage::new(SR, saturation_os_factor(SR));
             stage.saturation_amount = 0.59 * 0.6;
             rms(&stage_tail(&mut stage, db_to_amp(-30.0), 1000.0, bypass))
         };
@@ -689,7 +693,7 @@ mod tests {
     /// Regression: saturation 0.1 produced -27 dB THD on a -24 dBFS sine.
     #[test]
     fn test_low_saturation_is_clean_at_low_level() {
-        let mut stage = TransformerStage::new(SR);
+        let mut stage = TransformerStage::new(SR, saturation_os_factor(SR));
         stage.saturation_amount = 0.1 * 0.6;
         let thd = thd_db(
             &stage_tail(&mut stage, db_to_amp(-24.0), 1000.0, false),
@@ -701,7 +705,7 @@ mod tests {
     #[test]
     fn test_quiet_signals_distort_no_more_than_loud_ones() {
         let thd_at = |db| {
-            let mut stage = TransformerStage::new(SR);
+            let mut stage = TransformerStage::new(SR, saturation_os_factor(SR));
             stage.saturation_amount = 0.59 * 0.6;
             thd_db(
                 &stage_tail(&mut stage, db_to_amp(db), 1000.0, false),
@@ -717,7 +721,7 @@ mod tests {
 
     #[test]
     fn test_compression_engages_without_saturation_and_is_smooth() {
-        let mut stage = TransformerStage::new(SR);
+        let mut stage = TransformerStage::new(SR, saturation_os_factor(SR));
         stage.compression_amount = 0.7;
         let amp = 0.95;
         let tail = stage_tail(&mut stage, amp, 100.0, false);
@@ -736,15 +740,15 @@ mod tests {
 
     #[test]
     fn test_compression_state_is_independent_per_channel() {
-        let mut shared = TransformerStage::new(SR);
-        let mut alone = TransformerStage::new(SR);
+        let mut shared = TransformerStage::new(SR, saturation_os_factor(SR));
+        let mut alone = TransformerStage::new(SR, saturation_os_factor(SR));
         for s in [&mut shared, &mut alone] {
             s.saturation_amount = 0.3;
             s.compression_amount = 0.7;
         }
-        let make_os = || Oversampler::new_at_factor(TRANSFORMER_OS_FACTOR, 1);
+        let make_os = || Oversampler::new_at_factor(TRANSFORMER_OS_MAX, 1);
         let (mut os_l, mut os_r, mut os_alone) = (make_os(), make_os(), make_os());
-        let mut scratch = [0.0_f32; TRANSFORMER_OS_FACTOR];
+        let mut scratch = [0.0_f32; TRANSFORMER_OS_MAX];
         let model = TransformerModel::Vintage;
         for i in 0..4800 {
             let quiet = sine(0.2, 1000.0, i);
@@ -980,9 +984,9 @@ mod tests {
         // Pass 1024 samples of hot sine through by reaching into the private
         // per-stage method. No Buffer needed — we just need to verify the
         // oversampled saturation path is numerically stable.
-        let mut scratch = [0.0_f32; TRANSFORMER_OS_FACTOR];
-        let mut os = Oversampler::new_at_factor(TRANSFORMER_OS_FACTOR, 1);
-        let mut stage = TransformerStage::new(44100.0);
+        let mut scratch = [0.0_f32; TRANSFORMER_OS_MAX];
+        let mut os = Oversampler::new_at_factor(TRANSFORMER_OS_MAX, 1);
+        let mut stage = TransformerStage::new(44100.0, saturation_os_factor(44100.0));
         stage.drive_gain = 1.8;
         stage.saturation_amount = 0.6;
         stage.compression_amount = 0.3;
@@ -1008,11 +1012,11 @@ mod tests {
     /// dead field.
     #[test]
     fn test_hysteresis_bypass_vs_engaged_differ_on_swept_signal() {
-        let mut os_bypass = Oversampler::new_at_factor(TRANSFORMER_OS_FACTOR, 1);
-        let mut os_engaged = Oversampler::new_at_factor(TRANSFORMER_OS_FACTOR, 1);
-        let mut scratch = [0.0_f32; TRANSFORMER_OS_FACTOR];
-        let mut stage_bypass = TransformerStage::new(44100.0);
-        let mut stage_engaged = TransformerStage::new(44100.0);
+        let mut os_bypass = Oversampler::new_at_factor(TRANSFORMER_OS_MAX, 1);
+        let mut os_engaged = Oversampler::new_at_factor(TRANSFORMER_OS_MAX, 1);
+        let mut scratch = [0.0_f32; TRANSFORMER_OS_MAX];
+        let mut stage_bypass = TransformerStage::new(44100.0, saturation_os_factor(44100.0));
+        let mut stage_engaged = TransformerStage::new(44100.0, saturation_os_factor(44100.0));
         for s in [&mut stage_bypass, &mut stage_engaged] {
             s.drive_gain = 1.8;
             s.saturation_amount = 0.6;
@@ -1054,10 +1058,10 @@ mod tests {
     /// one channel's play-operator memory leak into the other's output.
     #[test]
     fn test_hysteresis_state_is_independent_per_channel() {
-        let mut os_l = Oversampler::new_at_factor(TRANSFORMER_OS_FACTOR, 1);
-        let mut os_r = Oversampler::new_at_factor(TRANSFORMER_OS_FACTOR, 1);
-        let mut scratch = [0.0_f32; TRANSFORMER_OS_FACTOR];
-        let mut stage = TransformerStage::new(44100.0);
+        let mut os_l = Oversampler::new_at_factor(TRANSFORMER_OS_MAX, 1);
+        let mut os_r = Oversampler::new_at_factor(TRANSFORMER_OS_MAX, 1);
+        let mut scratch = [0.0_f32; TRANSFORMER_OS_MAX];
+        let mut stage = TransformerStage::new(44100.0, saturation_os_factor(44100.0));
         stage.drive_gain = 1.8;
         stage.saturation_amount = 0.6;
 
@@ -1177,7 +1181,7 @@ mod tests {
         );
         t.input_transformer.hysteresis[0].process(0.9, 0.6);
         t.reset();
-        let mut fresh = HysteresisCell::new(44100.0 * TRANSFORMER_OS_FACTOR as f32);
+        let mut fresh = HysteresisCell::new(44100.0 * TRANSFORMER_OS_MAX as f32);
         for &x in &[0.01_f32, 0.3, -0.2] {
             assert_eq!(
                 t.input_transformer.hysteresis[0].process(x, 0.6),
@@ -1300,11 +1304,11 @@ mod tests {
                 TransformerModel::British,
                 TransformerModel::American,
             ] {
-                let mut stage = TransformerStage::new(sr);
+                let mut stage = TransformerStage::new(sr, saturation_os_factor(sr));
                 stage.saturation_amount = 0.8;
                 stage.compression_amount = 0.5;
                 let mut os = Oversampler::new_at_factor(factor, 1);
-                let mut scratch = [0.0_f32; TRANSFORMER_OS_FACTOR];
+                let mut scratch = [0.0_f32; TRANSFORMER_OS_MAX];
                 for i in 0..4096 {
                     let x = 0.8 * (2.0 * core::f32::consts::PI * 0.13 * i as f32).sin();
                     let y = stage.process_sample(x, model, 0, false, &mut os, &mut scratch);
@@ -1319,11 +1323,11 @@ mod tests {
 
     #[test]
     fn test_transformer_saturation_level_decays_when_bypassed() {
-        let mut stage = TransformerStage::new(44100.0);
+        let mut stage = TransformerStage::new(44100.0, saturation_os_factor(44100.0));
         stage.harmonic_state = 0.5;
         stage.saturation_amount = 0.0; // effectively off
-        let mut os = Oversampler::new_at_factor(TRANSFORMER_OS_FACTOR, 1);
-        let mut scratch = [0.0_f32; TRANSFORMER_OS_FACTOR];
+        let mut os = Oversampler::new_at_factor(TRANSFORMER_OS_MAX, 1);
+        let mut scratch = [0.0_f32; TRANSFORMER_OS_MAX];
         stage.process_sample(
             0.5,
             TransformerModel::Vintage,
