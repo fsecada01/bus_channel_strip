@@ -456,6 +456,145 @@ mod perf_baseline {
         }
     }
 
+    /// Denormal INPUT check: the host feeds subnormal samples (an upstream plugin's decaying
+    /// tail, or a dithered-to-nothing bus) into the full chain. Compares MXCSR modes: none,
+    /// FTZ only (what nice-plug's `unsafe_flush_denormals` sets in the shipped build), DAZ only,
+    /// and FTZ|DAZ (what the old Haas write set), against a digital-silence reference. Medians
+    /// per block over 2 s after a 1 s warm-up; each mode is run 3 times, interleaved, min reported.
+    #[cfg(target_arch = "x86_64")]
+    #[allow(deprecated)] // `_mm_{get,set}csr`: the stable way to toggle FTZ/DAZ here
+    #[test]
+    #[ignore = "timing harness: run explicitly with --ignored --nocapture --release"]
+    fn cpu_denormal_input() {
+        use core::arch::x86_64::{_mm_getcsr, _mm_setcsr};
+        const FTZ: u32 = 0x8000;
+        const DAZ: u32 = 0x0040;
+        let mut settings = with(&[
+            ("eq_bypass", 0.0),
+            ("comp_bypass", 0.0),
+            ("pultec_bypass", 0.0),
+            ("transformer_bypass", 0.0),
+            ("punch_bypass", 0.0),
+            ("punch_oversampling", OS_8X),
+        ]);
+        settings.extend_from_slice(DYNEQ_ON);
+        settings.retain(|(id, _)| *id != "sheen_bypass");
+
+        // (label, input kind): 0 = digital silence, 1 = subnormal noise, 2 = subnormal noise
+        // 1 s then silence is not needed; steady subnormal input is the worst case for operands.
+        let inputs: [(&str, u8); 2] = [("silence", 0), ("subnormal noise", 1)];
+        let modes: [(&str, u32); 4] = [
+            ("none", 0),
+            ("FTZ only", FTZ),
+            ("DAZ only", DAZ),
+            ("FTZ|DAZ", FTZ | DAZ),
+        ];
+        let blocks_total = 3 * SAMPLE_RATE as usize / BLOCK;
+        let warm = SAMPLE_RATE as usize / BLOCK;
+
+        let run = |kind: u8, flags: u32| -> f64 {
+            let mut plugin = BusChannelStrip::default();
+            set_params(&plugin, &settings);
+            let layout = BusChannelStrip::AUDIO_IO_LAYOUTS[0];
+            let config = BufferConfig {
+                sample_rate: SAMPLE_RATE,
+                min_buffer_size: None,
+                max_buffer_size: BLOCK as u32,
+                process_mode: ProcessMode::Realtime,
+            };
+            let mut ctx = TestContext {
+                transport: Transport::new(SAMPLE_RATE),
+            };
+            assert!(plugin.initialize(&layout, &config, &mut ctx));
+            plugin.reset();
+            let mut rng: u32 = 0x1234_5678;
+            let mut times: Vec<f64> = Vec::with_capacity(blocks_total);
+            let mut l = vec![0.0_f32; BLOCK];
+            let mut r = vec![0.0_f32; BLOCK];
+            let mut sc_l = vec![0.0_f32; BLOCK];
+            let mut sc_r = vec![0.0_f32; BLOCK];
+            for b in 0..blocks_total {
+                for i in 0..BLOCK {
+                    let mut next = || {
+                        rng ^= rng << 13;
+                        rng ^= rng >> 17;
+                        rng ^= rng << 5;
+                        rng
+                    };
+                    let (x, y) = if kind == 0 {
+                        (0.0, 0.0)
+                    } else {
+                        // Subnormal f32: zero exponent field, random mantissa and sign.
+                        let a = next();
+                        let c = next();
+                        (
+                            f32::from_bits((a & 0x007F_FFFF) | (a & 0x8000_0000)),
+                            f32::from_bits((c & 0x007F_FFFF) | (c & 0x8000_0000)),
+                        )
+                    };
+                    l[i] = x;
+                    r[i] = y;
+                    sc_l[i] = x;
+                    sc_r[i] = y;
+                }
+                let mut main = Buffer::default();
+                let mut sc = Buffer::default();
+                // SAFETY: the slices outlive both buffers, which drop at the end of this iteration.
+                unsafe {
+                    main.set_slices(BLOCK, |ss| {
+                        ss.clear();
+                        ss.push(&mut l);
+                        ss.push(&mut r);
+                    });
+                    sc.set_slices(BLOCK, |ss| {
+                        ss.clear();
+                        ss.push(&mut sc_l);
+                        ss.push(&mut sc_r);
+                    });
+                }
+                let mut aux = AuxiliaryBuffers {
+                    inputs: std::slice::from_mut(&mut sc),
+                    outputs: &mut [],
+                };
+                // SAFETY: per-thread control register; only this test thread is affected.
+                unsafe {
+                    let csr = _mm_getcsr();
+                    _mm_setcsr((csr & !(FTZ | DAZ)) | flags);
+                }
+                let t0 = Instant::now();
+                plugin.process(&mut main, &mut aux, &mut ctx);
+                let dt = t0.elapsed().as_secs_f64() * 1e6;
+                std::hint::black_box(&l);
+                if b >= warm {
+                    times.push(dt);
+                }
+            }
+            // SAFETY: restore this thread's default control register.
+            unsafe {
+                let csr = _mm_getcsr();
+                _mm_setcsr(csr & !(FTZ | DAZ));
+            }
+            times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            times[times.len() / 2]
+        };
+
+        for (in_label, kind) in inputs {
+            eprintln!("input: {in_label} (median us per block, min of 3 interleaved runs)");
+            let mut best = [f64::MAX; 4];
+            for _ in 0..3 {
+                for (m, (_, flags)) in modes.iter().enumerate() {
+                    let v = run(kind, *flags);
+                    if v < best[m] {
+                        best[m] = v;
+                    }
+                }
+            }
+            for (m, (label, _)) in modes.iter().enumerate() {
+                eprintln!("  {label:9} {:8.1}", best[m]);
+            }
+        }
+    }
+
     /// Aliasing vs oversampling factor for a hard saturator (`tanh(4x)`), per host sample rate.
     /// Reports the power of everything between 20 Hz and 20 kHz that is not a harmonic of the
     /// test tone (so: aliased partials plus filter residue), in dB relative to the fundamental.

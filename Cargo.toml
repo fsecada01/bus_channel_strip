@@ -20,10 +20,12 @@ crate-type = ["cdylib"]
 # trait (host-driven ResizeHint/EditorHandle::set_size) at 0.2.0/0.3.0, but
 # vizia_plug's current implementation still targets nice-plug-core ^0.1.5 —
 # using nice-plug 0.2+ here would fail to compile against vizia_plug.
-# `unsafe_flush_denormals`: nice-plug sets flush-to-zero around every process()
-# call and restores the host's setting afterwards. Without it, denormal tails in
-# the filters run slower (about 10-20% on a silent full chain, measured by
-# `cpu_denormal_tail` in src/perf_baseline.rs).
+# `unsafe_flush_denormals`: nice-plug sets flush-to-zero (FTZ only, not DAZ) around
+# every process() call and restores the host's setting afterwards. Without it,
+# denormal tails in the filters run slower: about 10% on a silent full chain with
+# FTZ alone (up to 10-20% when DAZ is set too), measured by `cpu_denormal_tail` in
+# src/perf_baseline.rs. With subnormal host input, FTZ alone measured within noise
+# of FTZ|DAZ (`cpu_denormal_input`), so DAZ is not needed.
 nice-plug = { version = "0.1.10", features = ["unsafe_flush_denormals"] }
 augmented-dsp-filters = "2.5.0"
 biquad = "0.6.0"
