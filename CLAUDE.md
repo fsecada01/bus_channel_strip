@@ -22,7 +22,7 @@ The first seven modules occupy reorderable slots driven by the `module_order_*` 
 - ✅ ~86 AUTOMATION PARAMETERS
 - ✅ LOCAL BUILD, BUNDLE, AND DEPLOY WORKING
 - ✅ SUCCESSFUL VST3 AND CLAP BUNDLE CREATION
-- 🔧 CI/CD pipeline needs bundle command fixes
+- ✅ CI bundles the plugins per platform and builds the Windows MSI and macOS pkg installers (`.github/workflows/main.yml`)
 
 ## Workflow: Worktrees vs. Direct Branching
 
@@ -114,6 +114,9 @@ Reserve worktrees for when work genuinely needs to run in parallel (e.g. multipl
 - `src/svf.rs` - TPT / zero-delay-feedback state-variable filter core (`SvfCoefficients`, `TptSvf`) — the v2.0 filter topology behind every EQ stage (API5500, Pultec, DynamicEQ, Sheen). Null-tested against the biquad reference.
 - `src/shaping.rs` - Common DSP shaping functions, the stereo `Filter` wrapper over `TptSvf`, and the `biquad_coeffs` helper (still used by ButterComp2/Transformer/Punch utility filters; normalizes against Nyquist with a below-Nyquist clamp; originally a workaround for biquad 0.5.0's `from_params` bug, fixed upstream in 0.6.0)
 - `src/spectral.rs` - FFT analysis utilities
+- `src/oversampler.rs` - Polyphase halfband oversampler (`Oversampler`, `saturation_os_factor`, `SATURATION_OS_MAX_FACTOR`)
+- `src/saturation_xfade.rs` - `SatDryPath`: latency-matched dry path and crossfade for the four saturation stages
+- `src/perf_baseline.rs` - `#[ignore]`d CPU benchmark and denormal harnesses
 
 **Build System:**
 - `cpp/` - FFI wrappers for Airwindows modules
@@ -127,20 +130,17 @@ Reserve worktrees for when work genuinely needs to run in parallel (e.g. multipl
 - `docs/CLIPPING_INSIGHTS.md` - Professional loudness techniques research
 - `docs/README.md` - Overview of what lives in `docs/` vs. the published `site/`
 
-## Recent Development Notes
+## Performance and CPU Policy
 
-**Biquad API Compatibility Issues:**
-- The biquad crate API has changed - Type enum constructors now require parameters
-- `Type::PeakingEQ` → `Type::PeakingEQ(gain_db)` 
-- `Type::LowShelf` → `Type::LowShelf(gain_db)`
-- `Type::HighShelf` → `Type::HighShelf(gain_db)`
-- The `.set_gain()` method has been removed
+The CPU work (Phases 0-3) is recorded in `docs/adr/0017-cpu-policy-adaptive-oversampling-gated-metering.md`; measurements live in `src/perf_baseline.rs`.
 
-**Current Build Status:**
-- ✅ Core plugin functionality is complete
-- 🔧 vizia GUI partially working - uses pre-built Skia binaries approach
-- ✅ All biquad API compatibility issues resolved
-- 🔧 Missing ninja build dependency preventing final vizia compilation
+- **Adaptive saturation oversampling:** Transformer saturation, the Pultec tube stage, ButterComp2 All-Buttons and Sheen WARMTH run 4x below 88 kHz and 2x from 88.2 kHz up (`oversampler::saturation_os_factor`). The `*_OS_MAX` constants (from `SATURATION_OS_MAX_FACTOR`) only size scratch arrays; read the run-time factor from `os.factor()`.
+- **Denormals:** nice-plug's `unsafe_flush_denormals` sets flush-to-zero (FTZ only, not DAZ) around `process()`. Never write MXCSR from module code.
+- **Metering:** true-peak metering is gated off while the editor is closed.
+- **Latency-matched off paths:** a saturation stage that is off outputs the input delayed by the oversampler latency, with a 1 ms crossfade on the on/off edge (`src/saturation_xfade.rs`, `SatDryPath`). Do not reintroduce an undelayed early return: it splices two copies of the signal 16.5 (4x) or 11 (2x) samples apart. The delay is deliberately not reported to the host.
+- **Benchmarks** (all `#[ignore]`): `cargo +nightly test --release --lib cpu_baseline_per_module -- --ignored --nocapture --test-threads=1`; also `cpu_denormal_tail`, `cpu_denormal_input`, `cpu_baseline_oversampler`, `cpu_baseline_tanh`. Run-to-run noise is about +-5%, so compare interleaved runs of two builds.
+- **Tried and rejected:** `lto = "fat"` (full chain unchanged, Punch 8x about 23% slower than thin LTO).
+- **Line endings:** source files are LF; `CLAUDE.md` and `docs/SYSTEM_PROMPT.md` are CRLF. Preserve each file's style (check with `tr -cd '\r' < file | wc -c`).
 
 ## Architecture Notes
 
@@ -155,10 +155,7 @@ Reserve worktrees for when work genuinely needs to run in parallel (e.g. multipl
 - `nih_plug` - Plugin framework
 - `vizia_plug` - vizia GUI integration for NIH-Plug (modern GUI framework)
 - `biquad` v0.6.0 - Filter implementations (updated API)
-- `fundsp` - DSP utilities
 - `realfft` - FFT processing
-- `augmented-dsp-filters` - Additional filter implementations
-- `idsp` - Integer DSP operations
 - `skia-bindings` - Skia graphics library bindings (uses pre-built binaries)
 - Custom C++ FFI wrappers in `cpp/`
 
@@ -170,10 +167,7 @@ Reserve worktrees for when work genuinely needs to run in parallel (e.g. multipl
 
 ## Known Issues & Fixes
 
-**CI/CD Pipeline:**
-- Bundle command in workflow needs update: use `cargo xtask bundle bus_channel_strip --release` 
-- Asset paths may point to directories instead of files
-- Test locally: `cargo xtask bundle bus_channel_strip --release && ls -la target/bundled/`
+**CI/CD Pipeline:** the workflow bundles with `cargo +nightly run --locked --package xtask -- bundle bus_channel_strip --release` and builds the Windows MSI and macOS pkg installers (ADR-0015 covers signing). Test locally with `just bundle`.
 
 **Biquad API Changes (RESOLVED):**
 - Filter constructors now require gain parameter: `Type::PeakingEQ(gain_db)`

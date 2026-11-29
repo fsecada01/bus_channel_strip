@@ -82,4 +82,9 @@ depot_tools_clean/
 memo.txt
 *.txt
 
-*.envadvisor/.env
+# Secrets and local tool state (never commit)
+.env
+.env.*
+!.env.example
+advisor/.env
+.serena/

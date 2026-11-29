@@ -2,10 +2,10 @@
 name = "bus_channel_strip"
 version = "1.0.0"
 edition = "2021"
-authors = ["Your Name <your@email.com>"]
+authors = ["Francis Secada <francis.secada@fjsservicesinc.com>"]
 license = "GPL-3.0-or-later"
 homepage = "https://fsecada01.github.io/bus_channel_strip/"
-description = "Professional 6-module bus channel strip with Punch (clipper + transient shaper)"
+description = "Professional bus channel strip: seven reorderable modules plus a Sheen polish stage"
 
 [workspace]
 members = ["xtask", "advisor"]
@@ -27,15 +27,11 @@ crate-type = ["cdylib"]
 # src/perf_baseline.rs. With subnormal host input, FTZ alone measured within noise
 # of FTZ|DAZ (`cpu_denormal_input`), so DAZ is not needed.
 nice-plug = { version = "0.1.10", features = ["unsafe_flush_denormals"] }
-augmented-dsp-filters = "2.5.0"
 biquad = "0.6.0"
-fundsp = "0.23.0"
-idsp = "0.22.1"
 # vizia-plug for GUI integration with nice-plug
 vizia_plug = { git = "https://github.com/vizia/vizia-plug.git", optional = true }
 # Use skia-safe with features that have pre-built binaries for Windows
 # Note: x11 is Linux-only, removed for cross-platform compatibility
-atomic_float = { version = "1.1.0", optional = true }
 realfft = "3.5.0"
 dirs = "7.0.0"
 serde = { version = "1.0.229", features = ["derive"] }
@@ -60,7 +56,7 @@ dynamic_eq = []
 "dynamic_eq.multiband" = ["dynamic_eq"]
 
 # UI system
-gui = ["vizia_plug", "atomic_float"]
+gui = ["vizia_plug"]
 # Opt-in runtime probe: per-slot levels + IO layout logged to %TEMP%\bcs_diag.log (see src/diagnostics.rs)
 diagnostics = []
 # Uncomment the below line to disable the on-by-default VST3 feature to remove
@@ -81,4 +77,3 @@ strip = "none"
 
 [build-dependencies]
 cc = "1.4.6"
-chrono = "0.4.45"

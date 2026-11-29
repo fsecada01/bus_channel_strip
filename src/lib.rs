@@ -947,7 +947,7 @@ impl Plugin for BusChannelStrip {
     const NAME: &'static str = "Bus Channel Strip";
     const VENDOR: &'static str = "Francis Secada";
     const URL: &'static str = env!("CARGO_PKG_HOMEPAGE");
-    const EMAIL: &'static str = "your@email.com";
+    const EMAIL: &'static str = "francis.secada@fjsservicesinc.com";
 
     // Version with build date suffix provided by build.rs
     const VERSION: &'static str = concat!(env!("CARGO_PKG_VERSION"), "-", env!("BUILD_DATE"));
@@ -1332,10 +1332,16 @@ impl Plugin for BusChannelStrip {
 }
 
 impl ClapPlugin for BusChannelStrip {
+    // FROZEN: this ID and `VST3_CLASS_ID` below shipped in v1.0.0 as placeholders. Hosts
+    // identify the plugin by them, so changing either makes every saved session show the
+    // plugin as missing. Leave them alone unless a breaking release is intended.
     const CLAP_ID: &'static str = "com.your-domain.your-plugin-name (use underscores)";
-    const CLAP_DESCRIPTION: Option<&'static str> = Some("A short description of your plugin");
+    const CLAP_DESCRIPTION: Option<&'static str> = Some(
+        "Bus channel strip: EQ, compressor, Pultec EQ, dynamic EQ, transformer, Haas widener, Punch clipper, Sheen polish",
+    );
     const CLAP_MANUAL_URL: Option<&'static str> = Some(Self::URL);
-    const CLAP_SUPPORT_URL: Option<&'static str> = None;
+    const CLAP_SUPPORT_URL: Option<&'static str> =
+        Some("https://github.com/fsecada01/bus_channel_strip/issues");
 
     // Don't forget to change these features
     const CLAP_FEATURES: &'static [ClapFeature] = &[ClapFeature::AudioEffect, ClapFeature::Stereo];
