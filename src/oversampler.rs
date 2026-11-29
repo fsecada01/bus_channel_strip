@@ -549,6 +549,22 @@ impl Oversampler {
         self.reset_stages();
         self.downsample_buffer.fill(0.0);
     }
+
+    /// Clear the filter history, then run `history` (oldest first, base-rate inputs) through the
+    /// up/down cascade with an identity nonlinearity, discarding the output. Both cascades are
+    /// FIRs, so once `history` covers `2 * latency_samples() + 1` inputs the state is exactly
+    /// what continuous identity processing of the same signal would have left, which lets an idle
+    /// stage re-engage with no stale or missing history. No allocation. Inline use only
+    /// (`idx` 0), like the saturation stages.
+    pub fn prime(&mut self, history: impl Iterator<Item = f32>) {
+        self.reset_stages();
+        let mut frame = [0.0_f32; 1 << MAX_OS_STAGES];
+        let factor = self.factor.min(frame.len());
+        for x in history {
+            frame[..factor].copy_from_slice(self.upsample(x, 0));
+            self.downsample(&frame[..factor], 0);
+        }
+    }
 }
 
 /// The pre-polyphase implementation (dense circular-buffer convolution, single accumulator),
@@ -931,6 +947,36 @@ mod tests {
                 (re + h as f64 * phase.cos(), im - h as f64 * phase.sin())
             });
         (10.0 * (re * re + im * im).log10()) as f32
+    }
+
+    /// `prime` over `2 * latency + 1` inputs must leave exactly the state continuous identity
+    /// processing would have, so a stage re-engaging from idle replays nothing stale or missing.
+    #[test]
+    fn test_prime_reproduces_continuous_history() {
+        for factor in [2usize, 4] {
+            let sig = |n: usize| ((n as f32 * 0.37).sin() + (n as f32 * 1.9).sin()) * 0.4;
+            let mut run = Oversampler::new_at_factor(factor, 1);
+            let mut primed = Oversampler::new_at_factor(factor, 1);
+            let mut frame = [0.0_f32; 4];
+            let mut step = |os: &mut Oversampler, x: f32| {
+                frame[..factor].copy_from_slice(os.upsample(x, 0));
+                os.downsample(&frame[..factor], 0)
+            };
+            let split = 300;
+            for n in 0..split {
+                step(&mut run, sig(n));
+            }
+            // Leave `primed` holding unrelated stale state, then prime from the true history.
+            for n in 0..50 {
+                step(&mut primed, 5.0 * sig(n + 7));
+            }
+            let len = (2.0 * run.latency_samples()).ceil() as usize + 2;
+            primed.prime((split - len..split).map(sig));
+            for n in split..split + 100 {
+                let (a, b) = (step(&mut run, sig(n)), step(&mut primed, sig(n)));
+                assert!((a - b).abs() < 1e-6, "{factor}x sample {n}: {a} vs {b}");
+            }
+        }
     }
 
     #[test]

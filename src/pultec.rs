@@ -1,5 +1,6 @@
 use crate::detune::{micro_detune_pair, DetuneRng};
 use crate::oversampler::{saturation_os_factor, Oversampler, SATURATION_OS_MAX_FACTOR};
+use crate::saturation_xfade::SatDryPath;
 use crate::svf::{SvfCoefficients, SvfType, TptSvf};
 use nice_plug::buffer::Buffer;
 use realfft::num_complex::Complex;
@@ -319,6 +320,9 @@ pub struct PultecEQ {
     // Per-channel oversamplers for the tube saturation nonlinearity.
     tube_os_l: Oversampler,
     tube_os_r: Oversampler,
+    /// Per-channel delayed-dry path: with the tube off the stage still outputs the signal at
+    /// the oversampler latency, crossfaded over 1 ms when the drive crosses the threshold.
+    tube_dry: [SatDryPath; 2],
 
     /// Linear-phase mode: the five EQ stages above are replaced by the FIR
     /// convolver. The tube stage still runs after it.
@@ -356,6 +360,7 @@ impl PultecEQ {
             tube_drive: 0.0,
             tube_os_l: make_os(),
             tube_os_r: make_os(),
+            tube_dry: std::array::from_fn(|_| SatDryPath::for_factor(sample_rate, os_factor)),
             linear_phase: false,
             linear: LinearPhaseEngine::new(),
         }
@@ -383,6 +388,9 @@ impl PultecEQ {
         }
         self.tube_os_l.reset();
         self.tube_os_r.reset();
+        for d in &mut self.tube_dry {
+            d.reset();
+        }
         self.linear.reset();
     }
 
@@ -679,16 +687,19 @@ impl PultecEQ {
     /// tanh harmonics do not fold back into the audible range.
     #[inline]
     fn tube_stage(&mut self, s: f32, ch: usize, scratch: &mut [f32; PULTEC_TUBE_OS_MAX]) -> f32 {
-        if self.tube_drive <= 0.01 {
-            return s;
-        }
-        let drive_amount = self.tube_drive * 0.3;
-        let scale = 1.0 + drive_amount * 0.2;
         let os = if ch == 0 {
             &mut self.tube_os_l
         } else {
             &mut self.tube_os_r
         };
+        // Off (drive <= 0.01) still outputs `s` at the oversampler's latency, so crossing the
+        // threshold crossfades two aligned signals instead of splicing two shifted ones.
+        let route = self.tube_dry[ch].route(self.tube_drive > 0.01, os);
+        if !route.needs_wet() {
+            return self.tube_dry[ch].finish(s, route, 0.0);
+        }
+        let drive_amount = self.tube_drive * 0.3;
+        let scale = 1.0 + drive_amount * 0.2;
         let factor = os.factor();
         {
             let up = os.upsample(s, 0);
@@ -698,7 +709,8 @@ impl PultecEQ {
                 scratch[i] = up[i].tanh() * scale;
             }
         }
-        os.downsample(&scratch[..factor], 0)
+        let wet = os.downsample(&scratch[..factor], 0);
+        self.tube_dry[ch].finish(s, route, wet)
     }
 
     /// Process audio buffer through Pultec EQ
@@ -753,6 +765,10 @@ impl PultecEQ {
     /// an active chain slot at all — ADR-0011. Keeps the FIR draining so the
     /// signal always carries the delay the plugin reported to the host.
     pub fn process_bypassed(&mut self, buffer: &mut Buffer) {
+        // The tube's delayed-dry rings stop being fed while skipped; don't read them back stale.
+        for d in &mut self.tube_dry {
+            d.invalidate();
+        }
         if !self.linear_phase {
             return;
         }
@@ -1093,51 +1109,63 @@ mod tests {
     }
 
     /// Linear phase means a symmetric impulse response centred on the
-    /// reported latency — that is the whole definition of the mode.
+    /// reported latency — that is the whole definition of the mode. With the tube
+    /// stage off it still delays the signal by its oversampler latency (16.5 samples at
+    /// 48 kHz, a half-sample interpolated by the delayed-dry path), so the centre sits at
+    /// `LINEAR_PHASE_LATENCY + 16.5` and the response is symmetric about that half-sample point.
     #[test]
     fn test_pultec_linear_phase_impulse_is_symmetric_about_latency() {
         let mut eq = PultecEQ::new(48_000.0);
         eq.set_linear_phase(true);
         set_mastering_curve(&mut eq);
+        let tube = eq.tube_os_l.latency_samples();
+        assert_eq!(tube, 16.5, "test assumes the 4x tube latency at 48 kHz");
         let out = run_stereo(&mut eq, &impulse(4096), false);
 
-        let c = LINEAR_PHASE_LATENCY;
+        // Centre between samples `lo` and `lo + 1`.
+        let lo = LINEAR_PHASE_LATENCY + 16;
         let peak = out.iter().fold(0.0_f32, |a, &x| a.max(x.abs()));
         let peak_idx = out
             .iter()
             .position(|&x| x.abs() == peak)
             .expect("non-empty");
-        assert_eq!(
-            peak_idx, c,
-            "impulse peak must land on the reported latency"
+        assert!(
+            peak_idx == lo || peak_idx == lo + 1,
+            "impulse peak must land on the reported latency plus the tube stage's latency,              got {peak_idx}"
         );
 
         let mut asym = 0.0_f32;
-        for k in 1..=c {
-            asym = asym.max((out[c + k] - out[c - k]).abs());
+        for k in 0..=LINEAR_PHASE_LATENCY {
+            asym = asym.max((out[lo + 1 + k] - out[lo - k]).abs());
         }
         assert!(
             asym < 1.0e-5 * peak.max(1.0),
             "impulse response is not symmetric: max asymmetry {asym:e}"
         );
-        // Nothing may arrive before the kernel's first tap.
-        let pre = out[..c - (LINEAR_PHASE_TAPS - 1) / 2]
+        // Nothing may arrive before the kernel's first tap (plus the dry path's earliest tap,
+        // 15 samples of delay minus the 1.5-sample half-width of its interpolator).
+        let pre = out[..LINEAR_PHASE_LATENCY - (LINEAR_PHASE_TAPS - 1) / 2 + 15]
             .iter()
             .fold(0.0_f32, |a, &x| a.max(x.abs()));
         assert!(pre < 1.0e-6, "pre-echo before kernel start: {pre:e}");
     }
 
     /// Minimum-phase mode must be unaffected by the linear-phase machinery:
-    /// zero latency, response starts at sample 0.
+    /// the EQ itself has zero latency, so the response lands at the tube stage's own
+    /// oversampler latency (16.5 samples at 48 kHz) and not at the 512-sample linear-phase one.
     #[test]
     fn test_pultec_minimum_phase_mode_is_zero_latency() {
         let mut eq = PultecEQ::new(48_000.0);
         set_mastering_curve(&mut eq);
         let out = run_stereo(&mut eq, &impulse(1024), false);
+        let peak = out.iter().fold(0.0_f32, |a, &x| a.max(x.abs()));
+        let peak_idx = out
+            .iter()
+            .position(|&x| x.abs() == peak)
+            .expect("non-empty");
         assert!(
-            out[0].abs() > 0.5,
-            "min-phase impulse must respond at n=0, got {}",
-            out[0]
+            peak > 0.5 && (16..=17).contains(&peak_idx),
+            "min-phase impulse must respond at the tube stage's latency, got peak {peak} at {peak_idx}"
         );
     }
 

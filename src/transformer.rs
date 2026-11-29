@@ -1,6 +1,7 @@
 use crate::detune::{micro_detune_pair, DetuneRng};
 use crate::hysteresis::HysteresisCell;
 use crate::oversampler::{saturation_os_factor, Oversampler, SATURATION_OS_MAX_FACTOR};
+use crate::saturation_xfade::SatDryPath;
 use crate::shaping::{biquad_coeffs, fast_tanh, one_pole_coeff};
 use biquad::{Biquad, DirectForm1, Type};
 use nice_plug::buffer::Buffer;
@@ -93,6 +94,11 @@ struct TransformerStage {
     /// (only the oversamplers are per-channel), so a shared cell would let
     /// each channel's hysteresis state bleed into the other's.
     hysteresis: [HysteresisCell; 2],
+
+    /// Per-channel delayed-dry path and on/off crossfade: with saturation off the stage still
+    /// outputs the driven signal delayed by the oversampler latency, so crossing the off
+    /// threshold neither clicks nor shifts phase (see `saturation_xfade`).
+    dry: [SatDryPath; 2],
 }
 
 /// Transformer model types
@@ -124,10 +130,14 @@ impl TransformerStage {
             detector_release: one_pole_coeff(COMPRESSION_DETECTOR_RELEASE_S, sample_rate),
             gain_smoothing: one_pole_coeff(COMPRESSION_GAIN_SMOOTHING_S, sample_rate),
             hysteresis: std::array::from_fn(|_| HysteresisCell::new(oversampled_rate)),
+            dry: std::array::from_fn(|_| SatDryPath::for_factor(sample_rate, os_factor)),
         }
     }
 
     fn reset(&mut self) {
+        for d in &mut self.dry {
+            d.reset();
+        }
         self.envelope = [0.0; 2];
         self.compression_gain = [1.0; 2];
         self.harmonic_state = 0.0;
@@ -154,14 +164,12 @@ impl TransformerStage {
         os: &mut Oversampler,
         scratch: &mut [f32; TRANSFORMER_OS_MAX],
     ) -> f32 {
-        let saturated = if self.saturation_amount < 0.01 {
-            // #22: decay the saturation meter toward silence while this stage
-            // is effectively off, instead of freezing at its last reading.
-            self.harmonic_state *= 0.99;
-            input
-        } else {
-            let driven_signal = input * self.drive_gain;
-
+        // The stage always outputs the driven signal at the oversampler's latency: wet when
+        // saturation is on, the delayed dry copy when it is off, a 1 ms crossfade between the
+        // two while the decision flips.
+        let driven_signal = input * self.drive_gain;
+        let route = self.dry[ch].route(self.saturation_amount >= 0.01, os);
+        let saturated = if route.needs_wet() {
             // Oversampled saturation: upsample → hysteresis → pointwise nonlinearity → downsample.
             let factor = os.factor();
             let up = os.upsample(driven_signal, 0);
@@ -179,17 +187,22 @@ impl TransformerStage {
             // Memoryless pass over the whole oversampled block, kept separate from the
             // stateful hysteresis loop above so it vectorizes (see `saturate_block`).
             saturate_block(up, &mut scratch[..factor], self.saturation_amount, model);
-            let saturated = os.downsample(&scratch[..factor], 0);
+            let wet = os.downsample(&scratch[..factor], 0);
 
             // #22: smoothed harmonic-energy proxy (the saturation stage's
             // contribution above the driven signal) for the GUI saturation meter.
-            let harmonic_diff = (saturated - driven_signal).abs();
+            let harmonic_diff = (wet - driven_signal).abs();
             if harmonic_diff > self.harmonic_state {
                 self.harmonic_state = harmonic_diff;
             } else {
                 self.harmonic_state += (harmonic_diff - self.harmonic_state) * 0.01;
             }
-            saturated
+            self.dry[ch].finish(driven_signal, route, wet)
+        } else {
+            // #22: decay the saturation meter toward silence while this stage
+            // is effectively off, instead of freezing at its last reading.
+            self.harmonic_state *= 0.99;
+            self.dry[ch].finish(driven_signal, route, 0.0)
         };
 
         self.apply_transformer_compression(saturated, ch)
@@ -432,6 +445,16 @@ impl TransformerModule {
     pub fn decay_saturation_level(&mut self) {
         self.input_transformer.harmonic_state *= 0.99;
         self.output_transformer.harmonic_state *= 0.99;
+        // Only called while the module is bypassed: the delayed-dry rings stop being fed, so
+        // they must not be read back when it un-bypasses.
+        for d in self
+            .input_transformer
+            .dry
+            .iter_mut()
+            .chain(self.output_transformer.dry.iter_mut())
+        {
+            d.invalidate();
+        }
     }
 }
 

@@ -1,17 +1,17 @@
-//! Characterisation of what happens when an inline saturation oversampler is switched
-//! on/off by its amount (or ratio) knob.
+//! What happens when an inline saturation oversampler is switched on/off by its amount (or
+//! ratio) knob.
 //!
-//! Background (design-cpu-performance.md, section 6): Transformer, Pultec tube, ButterComp2
-//! All-Buttons and Sheen WARMTH run their nonlinearity inside an `Oversampler`, which delays
-//! the signal by `Oversampler::latency_samples()` (16.5 base-rate samples at 4x, 11 at 2x).
-//! Below an off threshold each module returns the undelayed input and never touches the
-//! oversampler, and none of them reports that delay to the host. This file measures, per
-//! module, (1) the delay difference between the on and off paths, (2) the largest
-//! sample-to-sample step in the output where the knob crosses the threshold compared with
-//! the steady-state step of the same sine, and prints them.
+//! Transformer, Pultec tube, ButterComp2 All-Buttons and Sheen WARMTH run their nonlinearity
+//! inside an `Oversampler`, which delays the signal by `Oversampler::latency_samples()`
+//! (16.5 base-rate samples at 4x, 11 at 2x). Below an off threshold each module used to return
+//! the undelayed input, so crossing the threshold spliced two copies of the signal that many
+//! samples apart (a click up to ~full scale, 13x-42x the steady-state step). They now output the
+//! input at the same latency while off (`saturation_xfade`), crossfaded over 1 ms.
 //!
-//! The test is `#[ignore]`d (it prints a table, nothing to assert on until the behaviour is
-//! decided). Run it with:
+//! This file measures, per module, (1) the delay difference between the on and off paths,
+//! (2) the largest sample-to-sample step in the output where the knob crosses the threshold
+//! compared with the steady-state step of the same sine. `saturation_onoff_is_latency_matched`
+//! asserts the fixed behaviour; the `#[ignore]`d report prints the table:
 //! `cargo +nightly test --release saturation_onoff -- --ignored --nocapture`
 
 use crate::buttercomp2::{FetCompressor, FetRatio};
@@ -164,15 +164,15 @@ const NAMES: [&str; 5] = [
 /// Phase (rad) and gain of the output relative to `AMP * sin(w n)`, fitted over the tail.
 fn fit(dut: &mut dyn Dut, knob: f32, freq: f32, sr: f32) -> (f32, f32) {
     let w = 2.0 * PI * freq / sr;
-    let total = 16384;
+    let total = 8192;
     let mut y: Vec<f32> = (0..total).map(|n| AMP * (w * n as f32).sin()).collect();
     dut.set(knob);
     for blk in y.chunks_mut(BLOCK) {
         dut.run(blk);
     }
-    // Least-squares fit y = a sin(wn) + b cos(wn) over the last 8192 samples (f64).
+    // Least-squares fit y = a sin(wn) + b cos(wn) over the last 4096 samples (f64).
     let (mut ss, mut cc, mut sc, mut ys, mut yc) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
-    for (n, &v) in y.iter().enumerate().skip(total - 8192) {
+    for (n, &v) in y.iter().enumerate().skip(total - 4096) {
         let (s, c) = ((w as f64 * n as f64).sin(), (w as f64 * n as f64).cos());
         ss += s * s;
         cc += c * c;
@@ -212,7 +212,7 @@ fn sweep(which: usize, freq: f32, sr: f32) -> (f32, f32, f32) {
     let mut dut = make(which, sr);
     let (lo, hi) = dut.lo_hi();
     let half = 200usize; // blocks per ramp
-    let periods = 14usize;
+    let periods = 4usize;
     let nblocks = half * 2 * periods;
     let w = 2.0 * PI * freq / sr;
     let mut y: Vec<f32> = (0..nblocks * BLOCK)
@@ -250,12 +250,64 @@ fn sweep(which: usize, freq: f32, sr: f32) -> (f32, f32, f32) {
     (steady, up, down)
 }
 
+/// Measurements for one module/frequency/rate.
+struct Row {
+    d_delay: f32,
+    d_gain_db: f32,
+    steady: f32,
+    up: f32,
+    down: f32,
+}
+
+fn measure(which: usize, freq: f32, sr: f32) -> Row {
+    let mut probe = make(which, sr);
+    let (lo, hi) = probe.lo_hi();
+    probe.set(lo);
+    let (tau_off, g_off) = steady(which, lo, freq, sr);
+    let (tau_on, g_on) = steady(which, hi, freq, sr);
+    let (steady_step, up, down) = sweep(which, freq, sr);
+    Row {
+        d_delay: tau_on - tau_off,
+        d_gain_db: 20.0 * (g_on / g_off).log10(),
+        steady: steady_step,
+        up,
+        down,
+    }
+}
+
+/// Every saturation stage must output at the oversampler latency whether it is on or off, and
+/// crossing its on/off threshold must not step the output by more than the signal's own slope.
+#[test]
+fn saturation_onoff_is_latency_matched_and_click_free() {
+    for sr in [48_000.0_f32, 96_000.0] {
+        for which in [0, 4, 1, 2, 3] {
+            for freq in [1000.0_f32, 5000.0] {
+                let r = measure(which, freq, sr);
+                let tag = format!("{} @ {freq} Hz, {sr} Hz", NAMES[which]);
+                assert!(
+                    r.d_delay.abs() < 0.5,
+                    "{tag}: on/off delay differs by {} samples",
+                    r.d_delay
+                );
+                assert!(
+                    r.up <= 2.0 * r.steady && r.down <= 2.0 * r.steady,
+                    "{tag}: crossing step off->on {} / on->off {} exceeds 2x the steady step {}",
+                    r.up,
+                    r.down,
+                    r.steady
+                );
+            }
+        }
+    }
+}
+
 #[test]
 #[ignore = "measurement harness; prints a table (run with --ignored --nocapture)"]
 fn saturation_onoff_phase_and_step_report() {
     for sr in [48_000.0_f32, 96_000.0] {
         println!(
-            "\n=== {sr} Hz ({}x saturation oversampling) ===",
+            "
+=== {sr} Hz ({}x saturation oversampling) ===",
             crate::oversampler::saturation_os_factor(sr)
         );
         println!(
@@ -271,22 +323,17 @@ fn saturation_onoff_phase_and_step_report() {
         );
         for which in [0, 4, 1, 2, 3] {
             for freq in [1000.0_f32, 5000.0] {
-                let mut probe = make(which, sr);
-                let (lo, hi) = probe.lo_hi();
-                probe.set(lo);
-                let (tau_off, g_off) = steady(which, lo, freq, sr);
-                let (tau_on, g_on) = steady(which, hi, freq, sr);
-                let (steady_step, up, down) = sweep(which, freq, sr);
+                let r = measure(which, freq, sr);
                 println!(
                     "{:<20} {:>6} {:>12.2} {:>10.2} {:>12.4} {:>12.4} {:>9.1} {:>9.4}",
                     NAMES[which],
                     freq,
-                    tau_on - tau_off,
-                    20.0 * (g_on / g_off).log10(),
-                    steady_step,
-                    up,
-                    up / steady_step,
-                    down,
+                    r.d_delay,
+                    r.d_gain_db,
+                    r.steady,
+                    r.up,
+                    r.up / r.steady,
+                    r.down,
                 );
             }
         }

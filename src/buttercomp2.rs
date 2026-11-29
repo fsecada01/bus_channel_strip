@@ -1,4 +1,5 @@
 use crate::oversampler::{saturation_os_factor, Oversampler, SATURATION_OS_MAX_FACTOR};
+use crate::saturation_xfade::SatDryPath;
 use crate::shaping::biquad_coeffs;
 use biquad::{Biquad, DirectForm1, Type};
 use nice_plug::buffer::Buffer;
@@ -133,6 +134,11 @@ pub struct FetCompressor {
     // active when `cached_ratio == FetRatio::All` — other ratios bypass them.
     sat_os_l: Oversampler,
     sat_os_r: Oversampler,
+    // Delayed-dry paths for the two oversamplers: outside All-Buttons the output is still
+    // delayed by the oversampler latency (crossfaded over 1 ms on a ratio change), so
+    // switching the ratio never splices two signals a few samples apart.
+    sat_dry_l: SatDryPath,
+    sat_dry_r: SatDryPath,
 }
 
 impl FetCompressor {
@@ -165,6 +171,8 @@ impl FetCompressor {
             cached_sc_hp_hz: f32::NAN,
             sat_os_l: Oversampler::new_at_factor(os_factor, 1),
             sat_os_r: Oversampler::new_at_factor(os_factor, 1),
+            sat_dry_l: SatDryPath::for_factor(sample_rate, os_factor),
+            sat_dry_r: SatDryPath::for_factor(sample_rate, os_factor),
         };
         s.recompute_coefficients(0.2, 250.0, false);
         s
@@ -232,6 +240,15 @@ impl FetCompressor {
         self.envelope_fast_db = 0.0;
         self.sat_os_l.reset();
         self.sat_os_r.reset();
+        self.sat_dry_l.reset();
+        self.sat_dry_r.reset();
+    }
+
+    /// The compressor is being skipped (bypassed): its delayed-dry rings are no longer fed and
+    /// must not be read back stale when it returns.
+    pub fn note_skipped(&mut self) {
+        self.sat_dry_l.invalidate();
+        self.sat_dry_r.invalidate();
     }
 
     /// Current gain reduction in dB, normalized to the shared meter convention
@@ -239,6 +256,21 @@ impl FetCompressor {
     /// stored negative (0 = no reduction), so this negates it.
     pub fn get_gain_reduction_db(&self) -> f32 {
         -self.envelope_db
+    }
+
+    /// All-Buttons odd-order saturation of one sample through its oversampler.
+    #[inline]
+    fn saturate(os: &mut Oversampler, x: f32) -> f32 {
+        let mut scratch = [0.0_f32; FET_ALL_BUTTONS_OS_MAX];
+        let factor = os.factor();
+        {
+            let up = os.upsample(x, 0);
+            for i in 0..factor {
+                let x = up[i];
+                scratch[i] = x + FET_ALL_BUTTONS_SAT * x * x * x.signum();
+            }
+        }
+        os.downsample(&scratch[..factor], 0)
     }
 
     /// Process one stereo sample pair with linked peak detection.
@@ -338,27 +370,23 @@ impl FetCompressor {
         // 88.2 kHz, 2× above; ADR-0017) so
         // the `x²·sign(x)` nonlinearity's 3rd-harmonic energy doesn't alias
         // into the audible band for content near Nyquist.
-        if is_all_buttons {
-            let mut scratch_l = [0.0_f32; FET_ALL_BUTTONS_OS_MAX];
-            let mut scratch_r = [0.0_f32; FET_ALL_BUTTONS_OS_MAX];
-            let factor = self.sat_os_l.factor();
-            {
-                let up_l = self.sat_os_l.upsample(out_l, 0);
-                for i in 0..factor {
-                    let x = up_l[i];
-                    scratch_l[i] = x + FET_ALL_BUTTONS_SAT * x * x * x.signum();
-                }
-            }
-            out_l = self.sat_os_l.downsample(&scratch_l[..factor], 0);
-            {
-                let up_r = self.sat_os_r.upsample(out_r, 0);
-                for i in 0..factor {
-                    let x = up_r[i];
-                    scratch_r[i] = x + FET_ALL_BUTTONS_SAT * x * x * x.signum();
-                }
-            }
-            out_r = self.sat_os_r.downsample(&scratch_r[..factor], 0);
-        }
+        // The oversampler delays the signal, so the stage always outputs at that latency: the
+        // saturated sample in All-Buttons, the delayed GR'd signal otherwise, crossfaded over
+        // 1 ms when the ratio flips.
+        let route_l = self.sat_dry_l.route(is_all_buttons, &mut self.sat_os_l);
+        let route_r = self.sat_dry_r.route(is_all_buttons, &mut self.sat_os_r);
+        let wet_l = if route_l.needs_wet() {
+            Self::saturate(&mut self.sat_os_l, out_l)
+        } else {
+            0.0
+        };
+        let wet_r = if route_r.needs_wet() {
+            Self::saturate(&mut self.sat_os_r, out_r)
+        } else {
+            0.0
+        };
+        out_l = self.sat_dry_l.finish(out_l, route_l, wet_l);
+        out_r = self.sat_dry_r.finish(out_r, route_r, wet_r);
 
         // Stage 6 — Output makeup gain.
         out_l *= self.output_gain_linear;
@@ -1200,7 +1228,12 @@ mod tests {
         fet.update_parameters(0.0, 0.0, 0.2, 250.0, FetRatio::R4, false, 20.0);
         // Very quiet signal (well below 0 dB effective threshold)
         let input = 0.001_f32;
-        let (out_l, out_r) = fet.process_sample(input, input);
+        // Outside All-Buttons the stage still outputs at the saturation oversampler's latency
+        // (see `saturation_xfade`), so let a constant input flush through before measuring.
+        let (mut out_l, mut out_r) = (0.0, 0.0);
+        for _ in 0..64 {
+            (out_l, out_r) = fet.process_sample(input, input);
+        }
         assert!(
             (out_l / input - 1.0).abs() < 0.01,
             "Quiet signal gain: {}",
