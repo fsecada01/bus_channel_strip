@@ -13,6 +13,22 @@ mod params;
 mod perf_baseline;
 #[cfg(test)]
 mod plugin_integration_tests;
+// Characterises the on/off latency step of the inline saturation oversamplers (ignored; prints).
+#[cfg(all(
+    test,
+    feature = "transformer",
+    feature = "pultec",
+    feature = "buttercomp2",
+    feature = "sheen"
+))]
+mod saturation_onoff_tests;
+#[cfg(any(
+    feature = "transformer",
+    feature = "pultec",
+    feature = "buttercomp2",
+    feature = "sheen"
+))]
+mod saturation_xfade;
 // Only consumed from `editor.rs` (gui-gated); kept testable in non-gui
 // builds too so `cargo test` always exercises preset save/load and the
 // factory preset library.
@@ -395,6 +411,7 @@ impl BusChannelStrip {
             self.buttercomp2_gr_data
                 .value
                 .store(0.0_f32.to_bits(), Ordering::Relaxed);
+            self.fet_compressor.note_skipped();
             return;
         }
         let gr_db = match self.params.buttercomp2.comp_model.value() {

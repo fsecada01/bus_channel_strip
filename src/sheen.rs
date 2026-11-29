@@ -19,6 +19,7 @@
 use crate::detune::{micro_detune_pair, DetuneRng};
 use crate::hysteresis::HysteresisCell;
 use crate::oversampler::{saturation_os_factor, Oversampler, SATURATION_OS_MAX_FACTOR};
+use crate::saturation_xfade::SatDryPath;
 use crate::shaping::{Filter, FilterType};
 use crate::svf::{SvfCoefficients, SvfType, TptSvf};
 use nice_plug::buffer::Buffer;
@@ -122,13 +123,15 @@ pub struct SheenModule {
     // inline (one sample in → OS_MAX samples out) like Pultec's tube
     // stage and Transformer's saturation core.
     warmth_os: [Oversampler; 2],
+    /// Per-channel delayed-dry path: with WARMTH off the stage still outputs the signal at the
+    /// oversampler latency, crossfaded over 1 ms when WARMTH switches (see `saturation_xfade`).
+    warmth_dry: [SatDryPath; 2],
     /// Play-operator hysteresis cells (#16, ADR-0012) for the "tape"
     /// sub-mode — one per channel, engaged only when `tape_mode` is set.
     warmth_hysteresis: [HysteresisCell; 2],
-    /// Tracks whether the WARMTH stage actually ran on the previous buffer,
-    /// so `process()` can flush `warmth_os`'s FIR delay lines exactly on the
-    /// active→skipped transition rather than leaving them holding stale
-    /// pre-gap content for the stage's eventual re-entry (see #27 review).
+    /// Tracks whether the WARMTH stage was active on the previous buffer, so
+    /// `process()` can restart the tape-mode hysteresis cells exactly once on
+    /// re-entry. (The `warmth_os` FIR history is rebuilt by `warmth_dry`.)
     warmth_was_active: bool,
     /// #16: routes WARMTH through the hysteresis cell when true. Off by
     /// default — WARMTH's factory-default sound is unchanged unless a user
@@ -230,6 +233,7 @@ impl SheenModule {
             width_hpf: TptSvf::new(hpf_coeff),
             width_shelf: TptSvf::new(shelf_coeff),
             warmth_os: [make_warmth_os(), make_warmth_os()],
+            warmth_dry: std::array::from_fn(|_| SatDryPath::for_factor(sample_rate, os_factor)),
             warmth_hysteresis: std::array::from_fn(|_| {
                 HysteresisCell::new(sample_rate * os_factor as f32)
             }),
@@ -312,6 +316,10 @@ impl SheenModule {
             // Meter would otherwise freeze at its last reading — same decay
             // rate as the per-sample WARMTH-inactive branch below (issue #22).
             self.warmth_saturation_level *= 0.99;
+            // Skipped: the delayed-dry rings stop being fed, don't read them back stale.
+            for d in &mut self.warmth_dry {
+                d.invalidate();
+            }
             return;
         }
 
@@ -322,15 +330,11 @@ impl SheenModule {
         // re-evaluate it, and so the active→skipped transition can be
         // detected exactly once rather than per-sample.
         let warmth_active = !self.warmth_bypass && self.warmth_effect > 1.0e-6;
-        if !warmth_active && self.warmth_was_active {
-            // WARMTH just stopped running. Flush the FIR delay lines now so
-            // that when the stage re-activates, it resumes from silence
-            // instead of convolving fresh input against several-sample-old
-            // pre-gap content — the latter reads as an audible click on
-            // re-entry with this cascade's ~46-tap history depth.
-            for os in &mut self.warmth_os {
-                os.reset();
-            }
+        if warmth_active && !self.warmth_was_active {
+            // WARMTH is engaging after a gap. The oversampler history is rebuilt from the
+            // dry ring by `SatDryPath` (no stale FIR content replays); the tape-mode
+            // hysteresis cell has no such history, so restart it from rest here rather
+            // than from whatever it held when WARMTH stopped.
             for h in &mut self.warmth_hysteresis {
                 h.reset();
             }
@@ -371,20 +375,36 @@ impl SheenModule {
             // ── WARMTH ─ Inflator-style polynomial @ 4× (2× from 88.2 kHz) oversample ──
             // Skip the whole stage when effect is at-or-below noise floor;
             // saves the polynomial and the oversampler hop on the dry path.
-            if warmth_active {
+            // The stage always outputs at the oversampler latency: wet while active, the
+            // delayed dry copy while off, a 1 ms crossfade between them as it switches.
+            let route_l = self.warmth_dry[0].route(warmth_active, &mut self.warmth_os[0]);
+            let route_r = self.warmth_dry[1].route(warmth_active, &mut self.warmth_os[1]);
+            if route_l.needs_wet() || route_r.needs_wet() {
                 let pre_l = l;
                 let pre_r = r;
-                l = self.process_warmth(l, 0, &mut warmth_scratch);
-                r = self.process_warmth(r, 1, &mut warmth_scratch);
+                let wet_l = if route_l.needs_wet() {
+                    self.process_warmth(l, 0, &mut warmth_scratch)
+                } else {
+                    0.0
+                };
+                let wet_r = if route_r.needs_wet() {
+                    self.process_warmth(r, 1, &mut warmth_scratch)
+                } else {
+                    0.0
+                };
+                l = self.warmth_dry[0].finish(pre_l, route_l, wet_l);
+                r = self.warmth_dry[1].finish(pre_r, route_r, wet_r);
                 // #22: smoothed harmonic-content proxy for the GUI meter —
                 // fast attack / slow release, mirroring Transformer's.
-                let diff = ((l - pre_l).abs() + (r - pre_r).abs()) * 0.5;
+                let diff = ((wet_l - pre_l).abs() + (wet_r - pre_r).abs()) * 0.5;
                 if diff > self.warmth_saturation_level {
                     self.warmth_saturation_level = diff;
                 } else {
                     self.warmth_saturation_level += (diff - self.warmth_saturation_level) * 0.01;
                 }
             } else {
+                l = self.warmth_dry[0].finish(l, route_l, 0.0);
+                r = self.warmth_dry[1].finish(r, route_r, 0.0);
                 self.warmth_saturation_level *= 0.99;
             }
 
@@ -421,6 +441,9 @@ impl SheenModule {
         self.dirty_air = true;
         for os in &mut self.warmth_os {
             os.reset();
+        }
+        for d in &mut self.warmth_dry {
+            d.reset();
         }
         for h in &mut self.warmth_hysteresis {
             h.reset();
@@ -783,11 +806,12 @@ mod tests {
         );
     }
 
-    /// All five per-stage bypasses on + master ON must also be bit-exact.
-    /// This catches stages that accidentally mutate the buffer even when
-    /// their per-stage bypass should skip the work.
+    /// All five per-stage bypasses on + master ON must leave the signal untouched apart from
+    /// the WARMTH oversampler's latency (it used to be bit-exact; the delayed-dry path now keeps
+    /// WARMTH on/off switching click-free). Catches stages that accidentally mutate the buffer
+    /// even when their per-stage bypass should skip the work.
     #[test]
-    fn all_stages_bypassed_is_bit_exact() {
+    fn all_stages_bypassed_is_a_pure_latency_delay() {
         let mut sheen = SheenModule::new(SR);
         sheen.update_parameters(
             false, // sheen master ON
@@ -801,8 +825,6 @@ mod tests {
         let n = 512;
         let mut data_l: Vec<f32> = (0..n).map(|i| ((i as f32) * 0.07).sin()).collect();
         let mut data_r: Vec<f32> = (0..n).map(|i| ((i as f32) * 0.11).cos()).collect();
-        let in_l = data_l.clone();
-        let in_r = data_r.clone();
 
         let mut buffer = Buffer::default();
         unsafe {
@@ -814,9 +836,15 @@ mod tests {
         }
         sheen.process(&mut buffer);
 
-        for i in 0..n {
-            assert_eq!(data_l[i], in_l[i], "L drifted at {i} all-stages-bypassed");
-            assert_eq!(data_r[i], in_r[i], "R drifted at {i} all-stages-bypassed");
+        // With WARMTH bypassed the stage still outputs the signal at the warmth oversampler's
+        // latency (so toggling WARMTH never splices two shifted copies), i.e. the input delayed
+        // by `LAT` samples. These slow sines are interpolated to well within 1e-4.
+        let lat = sheen.warmth_os[0].latency_samples();
+        for i in 32..n {
+            let want_l = ((i as f32 - lat) * 0.07).sin();
+            let want_r = ((i as f32 - lat) * 0.11).cos();
+            assert!((data_l[i] - want_l).abs() < 1e-4, "L drifted at {i}");
+            assert!((data_r[i] - want_r).abs() < 1e-4, "R drifted at {i}");
         }
     }
 
