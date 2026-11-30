@@ -6,7 +6,7 @@
 #
 # Do NOT add gn, ninja, or depot_tools — Skia's GN build system is embedded in skia-bindings.
 #
-# macOS Intel (x86_64-apple-darwin) cross-compile from ARM64 runner (macos-14):
+# macOS Intel (x86_64-apple-darwin) cross-compile from ARM64 runner (macos-15):
 # - Xcode's bundled clang on ARM64 blocks x86 SIMD headers with a compile error,
 #   and Skia's GN build resolves its C/C++ compiler via `xcrun`, which bypasses
 #   $PATH entirely — so prepending Homebrew LLVM to PATH does NOT fix this.
@@ -38,6 +38,7 @@ on:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - target: x86_64-unknown-linux-gnu
@@ -46,21 +47,24 @@ jobs:
             features: api5500,buttercomp2,pultec,transformer,punch,dynamic_eq,gui
           - target: x86_64-pc-windows-msvc
             os: windows-latest
+            # Pinned: windows-latest ships VS 18 (MSVC 14.52) whose STL requires Clang 22+;
+            # the runner LLVM is 20, so Skia's source build fails with STL1000. VS 2022 is fine.
+            runner: windows-2022
             name: windows
             features: api5500,buttercomp2,pultec,transformer,punch,dynamic_eq,gui
           - target: x86_64-apple-darwin
-            os: macos-14  # ARM64 runner; cross-compiles x86_64 via rustup target
+            os: macos-15  # ARM64 runner; cross-compiles x86_64 via rustup target
             name: macos-intel
             # GUI enabled (issue #1): Skia's GN is pointed at Homebrew LLVM via
             # SKIA_GN_ARGS (cc=/cxx=), set below, bypassing xcrun's ARM64-only
             # clang so x86 SIMD intrinsic headers resolve correctly.
             features: api5500,buttercomp2,pultec,transformer,punch,dynamic_eq,gui
           - target: aarch64-apple-darwin
-            os: macos-14
+            os: macos-15
             name: macos-arm64
             features: api5500,buttercomp2,pultec,transformer,punch,dynamic_eq,gui
 
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.runner || matrix.os }}
     # Signing/notarization (#26) is scaffolded but has no real credentials
     # configured yet — these booleans gate every signing step below to a
     # clean no-op skip until the corresponding repo secrets are added.
@@ -76,6 +80,16 @@ jobs:
         with:
           fetch-depth: 0
           submodules: recursive
+
+      # Skia is built from source on Windows (no prebuilt binaries for this target) and its
+      # dependency checkouts exceed MAX_PATH under target/; without this git fails with
+      # 'unable to create file ...: Filename too long' and ninja aborts.
+      - name: Enable git long paths (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          git config --system core.longpaths true
+          git config --global core.longpaths true
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@nightly
@@ -125,7 +139,7 @@ jobs:
 
       - name: Install Homebrew LLVM (macOS Intel cross-compile)
         # Provides a clang with x86 SIMD intrinsic headers. Needed only for the
-        # x86_64-apple-darwin cross-compile from this ARM64 (macos-14) runner —
+        # x86_64-apple-darwin cross-compile from this ARM64 (macos-15) runner —
         # Xcode's bundled ARM64 clang hard-blocks those headers. Not needed for
         # the aarch64-apple-darwin native build. See issue #1 / SKIA_GN_ARGS below.
         if: matrix.target == 'x86_64-apple-darwin'
@@ -163,7 +177,7 @@ jobs:
             echo "CXXFLAGS=-DZLIB_DISABLE_CHUNK_SIMD" >> $GITHUB_ENV
           fi
 
-          # x86_64 cross-compile from the ARM64 macos-14 runner: point Skia's GN
+          # x86_64 cross-compile from the ARM64 macos-15 runner: point Skia's GN
           # straight at Homebrew LLVM's clang (installed above), bypassing xcrun
           # entirely — xcrun always resolves to Xcode's ARM64-only clang and
           # ignores both $PATH and CC/CXX (issue #1).
@@ -222,7 +236,7 @@ jobs:
             "target\bundled\Bus-Channel-Strip.clap"
 
       - name: Import Apple signing certificate
-        if: matrix.os == 'macos-14' && env.APPLE_SIGNING_AVAILABLE == 'true'
+        if: matrix.os == 'macos-15' && env.APPLE_SIGNING_AVAILABLE == 'true'
         run: |
           KEYCHAIN_PATH="$RUNNER_TEMP/apple-signing.keychain-db"
           CERT_PATH="$RUNNER_TEMP/apple-cert.p12"
@@ -242,7 +256,7 @@ jobs:
           security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | sed 's/"//g')
 
       - name: Code-sign macOS plugin bundles
-        if: matrix.os == 'macos-14' && env.APPLE_SIGNING_AVAILABLE == 'true'
+        if: matrix.os == 'macos-15' && env.APPLE_SIGNING_AVAILABLE == 'true'
         run: |
           # No --deep: Apple discourages it beyond ad-hoc testing since it
           # can silently skip or mis-sign nested code. Neither bundle embeds
@@ -283,10 +297,14 @@ jobs:
           path: target/bundled/${{ steps.archive.outputs.name }}
 
       - name: Get version
-        if: matrix.target == 'x86_64-pc-windows-msvc' || matrix.os == 'macos-14'
+        if: matrix.target == 'x86_64-pc-windows-msvc' || matrix.os == 'macos-15'
         id: version
         shell: bash
-        run: echo "version=$(grep -m 1 'version' Cargo.toml | cut -d '"' -f 2)" >> "$GITHUB_OUTPUT"
+        run: |
+          version=$(grep -m 1 'version' Cargo.toml | cut -d '"' -f 2)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # WiX ProductVersion must be numeric (X.Y.Z), so drop any pre-release suffix
+          echo "numeric_version=${version%%-*}" >> "$GITHUB_OUTPUT"
 
       # Windows MSI installer (issue #26). WiX is pinned to v5 — v7 requires
       # accepting the Open Source Maintenance Fee EULA, which this workflow
@@ -301,7 +319,7 @@ jobs:
         run: |
           wix build installer/windows/main.wxs \
             -d BundleDir="${{ github.workspace }}\target\bundled" \
-            -d ProductVersion="${{ steps.version.outputs.version }}" \
+            -d ProductVersion="${{ steps.version.outputs.numeric_version }}" \
             -arch x64 \
             -o target/bundled/Bus-Channel-Strip-windows.msi
           wix msi validate target/bundled/Bus-Channel-Strip-windows.msi
@@ -316,7 +334,7 @@ jobs:
       # macOS pkg installer (issue #26). Unsigned — signing/notarization is a
       # separate bullet on the same issue.
       - name: Build macOS pkg installer
-        if: matrix.os == 'macos-14'
+        if: matrix.os == 'macos-15'
         run: |
           chmod +x installer/macos/build-pkg.sh
           ./installer/macos/build-pkg.sh \
@@ -325,7 +343,7 @@ jobs:
             "target/bundled/Bus-Channel-Strip-${{ matrix.name }}.pkg"
 
       - name: Upload macOS pkg
-        if: matrix.os == 'macos-14'
+        if: matrix.os == 'macos-15'
         uses: actions/upload-artifact@v4
         with:
           name: Bus-Channel-Strip-${{ matrix.name }}.pkg
@@ -337,7 +355,7 @@ jobs:
         run: Remove-Item -Path "$env:WIN_CODESIGN_PFX_PATH" -ErrorAction SilentlyContinue
 
       - name: Remove temporary Apple signing keychain
-        if: always() && matrix.os == 'macos-14' && env.APPLE_SIGNING_AVAILABLE == 'true'
+        if: always() && matrix.os == 'macos-15' && env.APPLE_SIGNING_AVAILABLE == 'true'
         run: |
           rm -f "$APPLE_CERT_PATH"
           security delete-keychain "$APPLE_KEYCHAIN_PATH" || true
@@ -371,7 +389,12 @@ jobs:
             echo "TITLE=Bus Channel Strip v${VERSION}" >> $GITHUB_OUTPUT
           elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
-            echo "PRERELEASE=false" >> $GITHUB_OUTPUT
+            # A hyphen after the numeric part (v1.1.0-beta.1, -alpha.2, -rc.1) marks a pre-release
+            if [[ "$TAG" == *-* ]]; then
+              echo "PRERELEASE=true" >> $GITHUB_OUTPUT
+            else
+              echo "PRERELEASE=false" >> $GITHUB_OUTPUT
+            fi
             echo "TAG=${TAG}" >> $GITHUB_OUTPUT
             echo "TITLE=Bus Channel Strip ${TAG}" >> $GITHUB_OUTPUT
           fi
@@ -397,9 +420,9 @@ jobs:
             --title "${{ steps.get_version.outputs.TITLE }}" \
             --notes "## Bus Channel Strip ${{ steps.get_version.outputs.TAG }}
 
-          Professional 6-module bus channel strip VST3/CLAP plugin.
+          Professional bus channel strip VST3/CLAP plugin.
 
-          **Signal chain:** API5500 EQ → ButterComp2 → Pultec EQ → Dynamic EQ → Transformer → Punch
+          **Signal chain:** API5500 EQ → ButterComp2 → Pultec EQ → Dynamic EQ → Transformer → Haas → Punch → Sheen (the first seven are reorderable slots; Sheen is pinned at the master end)
 
           ### Platform notes
           - **Windows** — full GUI
@@ -408,5 +431,6 @@ jobs:
           - **Linux** — full GUI
 
           See the [documentation](https://fsecada01.github.io/bus_channel_strip/) for installation and usage." \
+            --generate-notes \
             $PRERELEASE_FLAG \
             artifacts/*.zip artifacts/*.tar.gz artifacts/*.msi artifacts/*.pkg
