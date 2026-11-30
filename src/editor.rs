@@ -2748,7 +2748,7 @@ fn build_optical_controls(cx: &mut Context) {
                 cx,
                 "THRESH",
                 "comp_opt_thresh",
-                crate::knob::KnobKind::Bakelite,
+                crate::knob::KnobKind::Davies,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.opt_thresh,
             );
@@ -2756,7 +2756,7 @@ fn build_optical_controls(cx: &mut Context) {
                 cx,
                 "SPEED",
                 "comp_opt_speed",
-                crate::knob::KnobKind::Bakelite,
+                crate::knob::KnobKind::Davies,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.opt_speed,
             );
@@ -4903,11 +4903,12 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
         let params = cx.data::<Data>().params.clone();
         match name {
             "BODY" => {
-                components::create_big_knob(
+                components::create_fader(
                     cx,
                     "GAIN",
                     "sheen_body_db",
-                    crate::knob::KnobKind::Brass,
+                    crate::fader::FaderShape::Tall,
+                    crate::fader::FaderCap::Ivory,
                     &params,
                     |p| &p.sheen.sheen_body_db,
                 );
@@ -4920,11 +4921,12 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
                 );
             }
             "PRESENCE" => {
-                components::create_big_knob(
+                components::create_fader(
                     cx,
                     "GAIN",
                     "sheen_presence_db",
-                    crate::knob::KnobKind::Brass,
+                    crate::fader::FaderShape::Tall,
+                    crate::fader::FaderCap::Ivory,
                     &params,
                     |p| &p.sheen.sheen_presence_db,
                 );
@@ -4937,11 +4939,12 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
                 );
             }
             "AIR" => {
-                components::create_big_knob(
+                components::create_fader(
                     cx,
                     "GAIN",
                     "sheen_air_db",
-                    crate::knob::KnobKind::Brass,
+                    crate::fader::FaderShape::Tall,
+                    crate::fader::FaderCap::Ivory,
                     &params,
                     |p| &p.sheen.sheen_air_db,
                 );
@@ -4954,11 +4957,12 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
                 );
             }
             "WARMTH" => {
-                components::create_big_knob(
+                components::create_fader(
                     cx,
                     "AMOUNT",
                     "sheen_warmth",
-                    crate::knob::KnobKind::Brass,
+                    crate::fader::FaderShape::Tall,
+                    crate::fader::FaderCap::Ivory,
                     &params,
                     |p| &p.sheen.sheen_warmth,
                 );
@@ -4981,11 +4985,12 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
                 .width(Stretch(1.0));
             }
             "WIDTH" => {
-                components::create_big_knob(
+                components::create_fader(
                     cx,
                     "AMOUNT",
                     "sheen_width",
-                    crate::knob::KnobKind::Brass,
+                    crate::fader::FaderShape::Tall,
+                    crate::fader::FaderCap::Ivory,
                     &params,
                     |p| &p.sheen.sheen_width,
                 );
@@ -5247,19 +5252,21 @@ fn build_haas_controls(cx: &mut Context) {
     VStack::new(cx, |cx| {
         components::module_section(cx, "M/S GAIN", |cx| {
             components::module_row(cx, |cx| {
-                components::create_knob(
+                components::create_fader(
                     cx,
                     "MID",
                     "haas_mid_gain",
-                    crate::knob::KnobKind::Indigo,
+                    crate::fader::FaderShape::Tall,
+                    crate::fader::FaderCap::Black,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.haas.haas_mid_gain,
                 );
-                components::create_knob(
+                components::create_fader(
                     cx,
                     "SIDE",
                     "haas_side_gain",
-                    crate::knob::KnobKind::Indigo,
+                    crate::fader::FaderShape::Tall,
+                    crate::fader::FaderCap::Ivory,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.haas.haas_side_gain,
                 );
@@ -5293,11 +5300,12 @@ fn build_haas_controls(cx: &mut Context) {
             );
         });
         components::module_section(cx, "OUTPUT", |cx| {
-            components::create_knob(
+            components::create_fader(
                 cx,
                 "MIX",
                 "haas_mix",
-                crate::knob::KnobKind::Indigo,
+                crate::fader::FaderShape::Wide,
+                crate::fader::FaderCap::Black,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.haas.haas_mix,
             );

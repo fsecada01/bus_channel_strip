@@ -138,6 +138,78 @@ pub const IMAGES: &[UiImage] = &[
         key: "sheen_backplate",
         bytes: include_bytes!("../assets/ui/sheen_backplate.png"),
     },
+    UiImage {
+        key: "knob_chicken",
+        bytes: include_bytes!("../assets/ui/knob_chicken.png"),
+    },
+    UiImage {
+        key: "knob_ptr_chicken",
+        bytes: include_bytes!("../assets/ui/knob_ptr_chicken.png"),
+    },
+    UiImage {
+        key: "knob_fluted",
+        bytes: include_bytes!("../assets/ui/knob_fluted.png"),
+    },
+    UiImage {
+        key: "knob_davies",
+        bytes: include_bytes!("../assets/ui/knob_davies.png"),
+    },
+    UiImage {
+        key: "knob_ptr_davies",
+        bytes: include_bytes!("../assets/ui/knob_ptr_davies.png"),
+    },
+    UiImage {
+        key: "knob_dual",
+        bytes: include_bytes!("../assets/ui/knob_dual.png"),
+    },
+    UiImage {
+        key: "knob_ptr_dual",
+        bytes: include_bytes!("../assets/ui/knob_ptr_dual.png"),
+    },
+    UiImage {
+        key: "knob_hex",
+        bytes: include_bytes!("../assets/ui/knob_hex.png"),
+    },
+    UiImage {
+        key: "fader_track_tall",
+        bytes: include_bytes!("../assets/ui/fader_track_tall.png"),
+    },
+    UiImage {
+        key: "fader_track_short",
+        bytes: include_bytes!("../assets/ui/fader_track_short.png"),
+    },
+    UiImage {
+        key: "fader_track_wide",
+        bytes: include_bytes!("../assets/ui/fader_track_wide.png"),
+    },
+    UiImage {
+        key: "fader_track_wshort",
+        bytes: include_bytes!("../assets/ui/fader_track_wshort.png"),
+    },
+    UiImage {
+        key: "fader_cap_black",
+        bytes: include_bytes!("../assets/ui/fader_cap_black.png"),
+    },
+    UiImage {
+        key: "fader_cap_ivory",
+        bytes: include_bytes!("../assets/ui/fader_cap_ivory.png"),
+    },
+    UiImage {
+        key: "fader_cap_red",
+        bytes: include_bytes!("../assets/ui/fader_cap_red.png"),
+    },
+    UiImage {
+        key: "fader_hcap_black",
+        bytes: include_bytes!("../assets/ui/fader_hcap_black.png"),
+    },
+    UiImage {
+        key: "fader_hcap_ivory",
+        bytes: include_bytes!("../assets/ui/fader_hcap_ivory.png"),
+    },
+    UiImage {
+        key: "fader_hcap_red",
+        bytes: include_bytes!("../assets/ui/fader_hcap_red.png"),
+    },
 ];
 
 /// Register every embedded image with vizia. Call once while building the editor, before the
@@ -185,6 +257,12 @@ mod tests {
     fn expected_size(key: &str) -> (u32, u32) {
         match key {
             "brand_plate" | "brand_plate_hover" | "brand_plate_active" => PLATE_SIZE,
+            "fader_track_tall" => (56, 352),
+            "fader_track_short" => (56, 208),
+            "fader_track_wide" => (352, 56),
+            "fader_track_wshort" => (208, 56),
+            k if k.starts_with("fader_cap_") => (56, 84),
+            k if k.starts_with("fader_hcap_") => (84, 56),
             k if k.starts_with("ratio_btn_") => BUTTON_SIZE,
             k if k.starts_with("knob_") => KNOB_SIZE,
             k if k.ends_with("_faceplate") => FACEPLATE_SIZE,
@@ -245,7 +323,7 @@ mod tests {
     #[test]
     fn total_embedded_size_stays_within_budget() {
         // Keep the plugin lean: everything here lands in the binary. Raise deliberately.
-        const BUDGET_BYTES: usize = 5 * 1024 * 1024;
+        const BUDGET_BYTES: usize = 6 * 1024 * 1024;
         let total: usize = IMAGES.iter().map(|i| i.bytes.len()).sum();
         assert!(total <= BUDGET_BYTES, "embedded images are {total} bytes");
     }

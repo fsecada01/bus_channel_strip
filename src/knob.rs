@@ -49,6 +49,16 @@ pub enum KnobKind {
     Slate,
     /// Dynamic EQ.
     Teal,
+    /// Vintage pointer knob (Pultec frequency selectors).
+    Chicken,
+    /// Scalloped aluminium (ButterComp2 FET).
+    Fluted,
+    /// Numbered black knob (ButterComp2 Optical, Transformer).
+    Davies,
+    /// Silver ring around an inner knob (Punch).
+    Dual,
+    /// Six-sided black grip (ButterComp2 VCA, Dynamic EQ trims).
+    Hex,
 }
 
 impl KnobKind {
@@ -65,6 +75,30 @@ impl KnobKind {
             KnobKind::Bakelite => "knob-bakelite",
             KnobKind::Slate => "knob-slate",
             KnobKind::Teal => "knob-teal",
+            KnobKind::Chicken => "knob-chicken",
+            KnobKind::Fluted => "knob-fluted",
+            KnobKind::Davies => "knob-davies",
+            KnobKind::Dual => "knob-dual",
+            KnobKind::Hex => "knob-hex",
+        }
+    }
+
+    /// Extra pointer class for styles whose indicator is not the shared white line.
+    pub fn pointer_class(self) -> Option<&'static str> {
+        match self {
+            KnobKind::Chicken => Some("knob-pointer-chicken"),
+            KnobKind::Davies => Some("knob-pointer-davies"),
+            KnobKind::Dual => Some("knob-pointer-dual"),
+            _ => None,
+        }
+    }
+
+    /// Styles rendered with a wider camera (to fit a printed scale) get a larger sprite box so
+    /// the knob itself stays the same size as the others.
+    pub fn scale_class(self) -> Option<&'static str> {
+        match self {
+            KnobKind::Davies => Some("knob-scale-davies"),
+            _ => None,
         }
     }
 }
@@ -116,20 +150,26 @@ impl ParamKnob {
             });
 
             // Face and pointer share one stack so the pointer overlays the face exactly.
-            ZStack::new(cx, |cx| {
+            let stack = ZStack::new(cx, |cx| {
                 Element::new(cx)
                     .class("knob-face")
                     .class(kind.class_name())
                     .hoverable(false)
                     .size(Stretch(1.0));
-                Element::new(cx)
+                let pointer = Element::new(cx)
                     .class("knob-pointer")
                     .hoverable(false)
                     .size(Stretch(1.0))
                     .rotate(angle);
+                if let Some(class) = kind.pointer_class() {
+                    pointer.class(class);
+                }
             })
             .class("knob-stack")
             .hoverable(false);
+            if let Some(class) = kind.scale_class() {
+                stack.class(class);
+            }
             Label::new(cx, display)
                 .class("knob-value")
                 .hoverable(false)
@@ -276,6 +316,11 @@ mod tests {
             KnobKind::Bakelite,
             KnobKind::Slate,
             KnobKind::Teal,
+            KnobKind::Chicken,
+            KnobKind::Fluted,
+            KnobKind::Davies,
+            KnobKind::Dual,
+            KnobKind::Hex,
         ];
         for (i, a) in kinds.iter().enumerate() {
             for b in &kinds[i + 1..] {

@@ -2182,11 +2182,6 @@ scrollbar .thumb:hover {
     width: 84px;
     height: 84px;
 }
-/* Sheen's wide stage columns have room for much bigger knobs. */
-.sheen-stage-column .knob-large .knob-stack {
-    width: 132px;
-    height: 132px;
-}
 .knob-face,
 .knob-pointer {
     background-size: 100% 100%;
@@ -2224,8 +2219,41 @@ scrollbar .thumb:hover {
 .knob-teal {
     background-image: url("knob_teal");
 }
+.knob-chicken {
+    background-image: url("knob_chicken");
+}
+.knob-fluted {
+    background-image: url("knob_fluted");
+}
+.knob-davies {
+    background-image: url("knob_davies");
+}
+.knob-dual {
+    background-image: url("knob_dual");
+}
+.knob-hex {
+    background-image: url("knob_hex");
+}
 .knob-pointer {
     background-image: url("knob_pointer");
+}
+.knob-pointer-chicken {
+    background-image: url("knob_ptr_chicken");
+}
+.knob-pointer-davies {
+    background-image: url("knob_ptr_davies");
+}
+.knob-pointer-dual {
+    background-image: url("knob_ptr_dual");
+}
+/* Davies is rendered with a wider camera to fit its printed scale, so its sprite box is larger. */
+.knob-stack.knob-scale-davies {
+    width: 69px;
+    height: 69px;
+}
+.knob-large .knob-stack.knob-scale-davies {
+    width: 96px;
+    height: 96px;
 }
 .knob-value {
     font-size: 11px;
@@ -2235,6 +2263,50 @@ scrollbar .thumb:hover {
 .param-control.knob-control,
 .param-control.knob-control:hover {
     background-color: transparent;
+}
+
+/* ── Faders (src/fader.rs): sprites from scripts/render_controls.py, 2x ───────────── */
+.fader-track-tall,
+.fader-track-short,
+.fader-track-wide,
+.fader-track-wshort,
+.fader-cap-black,
+.fader-cap-ivory,
+.fader-cap-red,
+.fader-hcap-black,
+.fader-hcap-ivory,
+.fader-hcap-red {
+    background-size: 100% 100%;
+}
+.fader-track-tall {
+    background-image: url("fader_track_tall");
+}
+.fader-track-short {
+    background-image: url("fader_track_short");
+}
+.fader-track-wide {
+    background-image: url("fader_track_wide");
+}
+.fader-track-wshort {
+    background-image: url("fader_track_wshort");
+}
+.fader-cap-black {
+    background-image: url("fader_cap_black");
+}
+.fader-hcap-black {
+    background-image: url("fader_hcap_black");
+}
+.fader-cap-ivory {
+    background-image: url("fader_cap_ivory");
+}
+.fader-hcap-ivory {
+    background-image: url("fader_hcap_ivory");
+}
+.fader-cap-red {
+    background-image: url("fader_cap_red");
+}
+.fader-hcap-red {
+    background-image: url("fader_hcap_red");
 }
 
 /* ── Push buttons (src/choice_buttons.rs): 1176 ratio row and auto-release ────────── */

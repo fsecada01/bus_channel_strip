@@ -267,6 +267,41 @@ pub fn create_big_knob<'c, 'p, P, F>(
     create_knob_impl(cx, label, tooltip_id, kind, true, params, param_map);
 }
 
+/// Fader with a title above and a value read-out below (Phase 5 hardware look).
+pub fn create_fader<'c, 'p, P, F>(
+    cx: &'c mut Context,
+    label: &'static str,
+    tooltip_id: &'static str,
+    shape: crate::fader::FaderShape,
+    cap: crate::fader::FaderCap,
+    params: &'p Arc<BusChannelStripParams>,
+    param_map: F,
+) where
+    'p: 'c,
+    P: Param + 'static,
+    F: 'static + Clone + Copy + Send + Sync + Fn(&Arc<BusChannelStripParams>) -> &P,
+{
+    attach_tooltip(
+        VStack::new(cx, |cx| {
+            Label::new(cx, label)
+                .class("param-label")
+                .height(Pixels(PARAM_LABEL_H))
+                .width(Stretch(1.0));
+            crate::fader::ParamFader::new(cx, param_map(params), shape, cap)
+                .width(Stretch(1.0))
+                .height(Auto)
+                .alignment(Alignment::TopCenter);
+        })
+        .class("param-control")
+        .class("knob-control")
+        .width(Stretch(1.0))
+        .height(Auto)
+        .top(Pixels(0.0))
+        .bottom(Pixels(0.0)),
+        tooltip_id,
+    );
+}
+
 /// Title above a row of push buttons bound to an enum parameter (Phase 5 hardware look).
 pub fn create_choice_buttons<'c, 'p, P, F>(
     cx: &'c mut Context,

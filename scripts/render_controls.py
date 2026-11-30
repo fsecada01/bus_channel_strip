@@ -143,7 +143,7 @@ def tick_ring(ink_m, inner=1.16, count=base.TICKS):
         bar.data.materials.append(ink_m)
 
 
-def numerals(ink_m, radius=1.60, size=0.27):
+def numerals(ink_m, radius=1.58, size=0.38):
     """0..10 around the sweep, upright, like a printed dial scale."""
     for i in range(base.TICKS):
         t = i / (base.TICKS - 1)

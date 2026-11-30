@@ -93,6 +93,8 @@ mod components;
 #[cfg(feature = "gui")]
 mod editor;
 #[cfg(feature = "gui")]
+mod fader;
+#[cfg(feature = "gui")]
 mod icons;
 #[cfg(feature = "gui")]
 mod knob;
