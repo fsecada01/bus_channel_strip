@@ -2616,32 +2616,36 @@ fn build_buttercomp2_controls(cx: &mut Context) {
 /// Classic ButterComp2 control surface — Compress, Output, SC HP, Dry/Wet.
 fn build_classic_controls(cx: &mut Context) {
     VStack::new(cx, |cx| {
-        components::create_ratio_slider(
+        components::create_knob(
             cx,
             "COMPRESS",
             "comp_compress",
+            crate::knob::KnobKind::Gain,
             &cx.data::<Data>().params.clone(),
             |p| &p.buttercomp2.comp_compress,
         );
-        components::create_gain_slider(
+        components::create_knob(
             cx,
             "OUTPUT",
             "comp_output",
+            crate::knob::KnobKind::Gain,
             &cx.data::<Data>().params.clone(),
             |p| &p.buttercomp2.comp_output,
         );
         components::module_row(cx, |cx| {
-            components::create_frequency_slider(
+            components::create_knob(
                 cx,
                 "SC HP",
                 "comp_sc_hp",
+                crate::knob::KnobKind::Gain,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_sc_hp_freq,
             );
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "DRY/WET",
                 "comp_dry_wet",
+                crate::knob::KnobKind::Gain,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_dry_wet,
             );
@@ -2658,49 +2662,55 @@ fn build_classic_controls(cx: &mut Context) {
 fn build_vca_controls(cx: &mut Context) {
     VStack::new(cx, |cx| {
         components::module_row(cx, |cx| {
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "THRESH",
                 "comp_vca_thresh",
+                crate::knob::KnobKind::Gain,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.vca_thresh,
             );
-            components::create_ratio_slider(
+            components::create_knob(
                 cx,
                 "RATIO",
                 "comp_vca_ratio",
+                crate::knob::KnobKind::Gain,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.vca_ratio,
             );
         });
         components::module_row(cx, |cx| {
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "ATTACK",
                 "comp_vca_atk",
+                crate::knob::KnobKind::Gain,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.vca_atk,
             );
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "RELEASE",
                 "comp_vca_rel",
+                crate::knob::KnobKind::Gain,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.vca_rel,
             );
         });
         components::module_row(cx, |cx| {
-            components::create_frequency_slider(
+            components::create_knob(
                 cx,
                 "SC HP",
                 "comp_sc_hp",
+                crate::knob::KnobKind::Gain,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_sc_hp_freq,
             );
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "MIX",
                 "comp_dry_wet",
+                crate::knob::KnobKind::Gain,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_dry_wet,
             );
@@ -2717,40 +2727,45 @@ fn build_vca_controls(cx: &mut Context) {
 fn build_optical_controls(cx: &mut Context) {
     VStack::new(cx, |cx| {
         components::module_row(cx, |cx| {
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "THRESH",
                 "comp_opt_thresh",
+                crate::knob::KnobKind::Gain,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.opt_thresh,
             );
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "CHAR %",
                 "comp_opt_char",
+                crate::knob::KnobKind::Gain,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.opt_char,
             );
         });
-        components::create_param_slider(
+        components::create_knob(
             cx,
             "SPEED",
             "comp_opt_speed",
+            crate::knob::KnobKind::Gain,
             &cx.data::<Data>().params.clone(),
             |p| &p.buttercomp2.opt_speed,
         );
         components::module_row(cx, |cx| {
-            components::create_frequency_slider(
+            components::create_knob(
                 cx,
                 "SC HP",
                 "comp_sc_hp",
+                crate::knob::KnobKind::Gain,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_sc_hp_freq,
             );
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "MIX",
                 "comp_dry_wet",
+                crate::knob::KnobKind::Gain,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_dry_wet,
             );
@@ -2768,42 +2783,47 @@ fn build_optical_controls(cx: &mut Context) {
 fn build_fet_controls(cx: &mut Context) {
     VStack::new(cx, |cx| {
         components::module_row(cx, |cx| {
-            components::create_gain_slider(
+            components::create_knob(
                 cx,
                 "INPUT",
                 "comp_fet_input",
+                crate::knob::KnobKind::Gain,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.fet_input_db,
             );
-            components::create_gain_slider(
+            components::create_knob(
                 cx,
                 "OUTPUT",
                 "comp_fet_output",
+                crate::knob::KnobKind::Gain,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.fet_output_db,
             );
         });
         components::module_row(cx, |cx| {
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "ATTACK",
                 "comp_fet_atk",
+                crate::knob::KnobKind::Gain,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.fet_attack_ms,
             );
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "RELEASE",
                 "comp_fet_rel",
+                crate::knob::KnobKind::Gain,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.fet_release_ms,
             );
         });
         components::module_row(cx, |cx| {
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "RATIO",
                 "comp_fet_ratio",
+                crate::knob::KnobKind::Gain,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.fet_ratio,
             );
@@ -2816,17 +2836,19 @@ fn build_fet_controls(cx: &mut Context) {
             );
         });
         components::module_row(cx, |cx| {
-            components::create_frequency_slider(
+            components::create_knob(
                 cx,
                 "SC HP",
                 "comp_sc_hp",
+                crate::knob::KnobKind::Gain,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_sc_hp_freq,
             );
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "MIX",
                 "comp_dry_wet",
+                crate::knob::KnobKind::Gain,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_dry_wet,
             );
@@ -2851,47 +2873,53 @@ fn build_pultec_controls(cx: &mut Context) {
         // EQP-1A boost+cut trick (boost at 60 Hz, cut at 200 Hz → tight lows).
         components::module_section(cx, "LOW FREQUENCY", |cx| {
             components::module_row(cx, |cx| {
-                components::create_frequency_slider(
+                components::create_knob(
                     cx,
                     "FREQ",
                     "pultec_lf_boost_freq",
+                    crate::knob::KnobKind::Brass,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_lf_boost_freq,
                 );
-                components::create_gain_slider(
+                components::create_knob(
                     cx,
                     "BOOST",
                     "pultec_lf_boost_gain",
+                    crate::knob::KnobKind::Brass,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_lf_boost_gain,
                 );
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "BW",
                     "pultec_lf_bw",
+                    crate::knob::KnobKind::Brass,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_lf_boost_bandwidth,
                 );
             });
             components::module_row(cx, |cx| {
-                components::create_frequency_slider(
+                components::create_knob(
                     cx,
                     "ATTEN",
                     "pultec_lf_cut_freq",
+                    crate::knob::KnobKind::Brass,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_lf_cut_freq,
                 );
-                components::create_gain_slider(
+                components::create_knob(
                     cx,
                     "ATTEN",
                     "pultec_lf_cut_gain",
+                    crate::knob::KnobKind::Brass,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_lf_cut_gain,
                 );
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "BW",
                     "pultec_lf_cut_bw",
+                    crate::knob::KnobKind::Brass,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_lf_cut_bandwidth,
                 );
@@ -2900,40 +2928,45 @@ fn build_pultec_controls(cx: &mut Context) {
         // HIGH FREQUENCY: boost and cut each on their own row (freq + gain/bw)
         components::module_section(cx, "HIGH FREQUENCY", |cx| {
             components::module_row(cx, |cx| {
-                components::create_frequency_slider(
+                components::create_knob(
                     cx,
                     "FREQ",
                     "pultec_hf_boost_freq",
+                    crate::knob::KnobKind::Brass,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_hf_boost_freq,
                 );
-                components::create_gain_slider(
+                components::create_knob(
                     cx,
                     "BOOST",
                     "pultec_hf_boost_gain",
+                    crate::knob::KnobKind::Brass,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_hf_boost_gain,
                 );
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "BW",
                     "pultec_hf_boost_bandwidth",
+                    crate::knob::KnobKind::Brass,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_hf_boost_bandwidth,
                 );
             });
             components::module_row(cx, |cx| {
-                components::create_frequency_slider(
+                components::create_knob(
                     cx,
                     "ATTEN",
                     "pultec_hf_cut_freq",
+                    crate::knob::KnobKind::Brass,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_hf_cut_freq,
                 );
-                components::create_gain_slider(
+                components::create_knob(
                     cx,
                     "ATTEN",
                     "pultec_hf_cut_gain",
+                    crate::knob::KnobKind::Brass,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_hf_cut_gain,
                 );
@@ -2941,10 +2974,11 @@ fn build_pultec_controls(cx: &mut Context) {
         });
         // OUTPUT: tube drive separate from the EQ bands
         components::module_section(cx, "OUTPUT", |cx| {
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "TUBE DRIVE",
                 "pultec_tube_drive",
+                crate::knob::KnobKind::Brass,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.pultec.pultec_tube_drive,
             );
@@ -4905,10 +4939,11 @@ fn build_transformer_controls(cx: &mut Context) {
                 &cx.data::<Data>().params.clone(),
                 |p| &p.transformer.transformer_model,
             );
-            components::create_ratio_slider(
+            components::create_knob(
                 cx,
                 "COMP",
                 "transformer_compression",
+                crate::knob::KnobKind::Oxide,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.transformer.transformer_compression,
             );
@@ -4916,17 +4951,19 @@ fn build_transformer_controls(cx: &mut Context) {
         // Input stage: drive + saturation paired
         components::module_section(cx, "INPUT", |cx| {
             components::module_row(cx, |cx| {
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "DRIVE",
                     "transformer_input_drive",
+                    crate::knob::KnobKind::Oxide,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.transformer.transformer_input_drive,
                 );
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "SAT",
                     "transformer_input_saturation",
+                    crate::knob::KnobKind::Oxide,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.transformer.transformer_input_saturation,
                 );
@@ -4935,17 +4972,19 @@ fn build_transformer_controls(cx: &mut Context) {
         // Output stage: drive + saturation paired
         components::module_section(cx, "OUTPUT", |cx| {
             components::module_row(cx, |cx| {
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "DRIVE",
                     "transformer_output_drive",
+                    crate::knob::KnobKind::Oxide,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.transformer.transformer_output_drive,
                 );
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "SAT",
                     "transformer_output_saturation",
+                    crate::knob::KnobKind::Oxide,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.transformer.transformer_output_saturation,
                 );
@@ -4954,17 +4993,19 @@ fn build_transformer_controls(cx: &mut Context) {
         // Tone shaping: low/high response
         components::module_section(cx, "TONE", |cx| {
             components::module_row(cx, |cx| {
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "LOW",
                     "transformer_low_response",
+                    crate::knob::KnobKind::Oxide,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.transformer.transformer_low_response,
                 );
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "HIGH",
                     "transformer_high_response",
+                    crate::knob::KnobKind::Oxide,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.transformer.transformer_high_response,
                 );
@@ -5003,28 +5044,30 @@ fn build_punch_controls(cx: &mut Context) {
         });
         components::module_section(cx, "CLIPPER", |cx| {
             components::module_row(cx, |cx| {
-                components::create_gain_slider(
+                components::create_knob(
                     cx,
                     "THRESH",
                     "punch_threshold",
+                    crate::knob::KnobKind::Crimson,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.punch.punch_threshold,
                 );
+                components::create_knob(
+                    cx,
+                    "SOFT",
+                    "punch_softness",
+                    crate::knob::KnobKind::Crimson,
+                    &cx.data::<Data>().params.clone(),
+                    |p| &p.punch.punch_softness,
+                );
+            });
+            components::module_row(cx, |cx| {
                 components::create_param_slider(
                     cx,
                     "MODE",
                     "punch_clip_mode",
                     &cx.data::<Data>().params.clone(),
                     |p| &p.punch.punch_clip_mode,
-                );
-            });
-            components::module_row(cx, |cx| {
-                components::create_param_slider(
-                    cx,
-                    "SOFT",
-                    "punch_softness",
-                    &cx.data::<Data>().params.clone(),
-                    |p| &p.punch.punch_softness,
                 );
                 components::create_param_slider(
                     cx,
@@ -5037,58 +5080,63 @@ fn build_punch_controls(cx: &mut Context) {
         });
         components::module_section(cx, "TRANSIENTS", |cx| {
             components::module_row(cx, |cx| {
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "ATTACK",
                     "punch_attack",
+                    crate::knob::KnobKind::Crimson,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.punch.punch_attack,
                 );
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "SUSTAIN",
                     "punch_sustain",
+                    crate::knob::KnobKind::Crimson,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.punch.punch_sustain,
                 );
+                components::create_knob(
+                    cx,
+                    "SENS",
+                    "punch_sensitivity",
+                    crate::knob::KnobKind::Crimson,
+                    &cx.data::<Data>().params.clone(),
+                    |p| &p.punch.punch_sensitivity,
+                );
             });
-            components::create_param_slider(
-                cx,
-                "SENS",
-                "punch_sensitivity",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.punch.punch_sensitivity,
-            );
         });
         components::module_section(cx, "OUTPUT", |cx| {
             components::module_row(cx, |cx| {
-                components::create_gain_slider(
+                components::create_knob(
                     cx,
                     "IN",
                     "punch_input_gain",
+                    crate::knob::KnobKind::Crimson,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.punch.punch_input_gain,
                 );
-                components::create_gain_slider(
+                components::create_knob(
                     cx,
                     "OUT",
                     "punch_output_gain",
+                    crate::knob::KnobKind::Crimson,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.punch.punch_output_gain,
                 );
-            });
-            components::module_row(cx, |cx| {
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "MIX",
                     "punch_mix",
+                    crate::knob::KnobKind::Crimson,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.punch.punch_mix,
                 );
-                components::create_frequency_slider(
+                components::create_knob(
                     cx,
                     "WET HPF",
                     "punch_wet_hpf",
+                    crate::knob::KnobKind::Crimson,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.punch.punch_wet_hpf_hz,
                 );
@@ -5107,17 +5155,19 @@ fn build_haas_controls(cx: &mut Context) {
     VStack::new(cx, |cx| {
         components::module_section(cx, "M/S GAIN", |cx| {
             components::module_row(cx, |cx| {
-                components::create_gain_slider(
+                components::create_knob(
                     cx,
                     "MID",
                     "haas_mid_gain",
+                    crate::knob::KnobKind::Indigo,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.haas.haas_mid_gain,
                 );
-                components::create_gain_slider(
+                components::create_knob(
                     cx,
                     "SIDE",
                     "haas_side_gain",
+                    crate::knob::KnobKind::Indigo,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.haas.haas_side_gain,
                 );
@@ -5125,17 +5175,19 @@ fn build_haas_controls(cx: &mut Context) {
         });
         components::module_section(cx, "COMB", |cx| {
             components::module_row(cx, |cx| {
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "DEPTH",
                     "haas_comb_depth",
+                    crate::knob::KnobKind::Indigo,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.haas.haas_comb_depth,
                 );
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "TIME",
                     "haas_comb_time",
+                    crate::knob::KnobKind::Indigo,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.haas.haas_comb_time,
                 );
@@ -5149,10 +5201,11 @@ fn build_haas_controls(cx: &mut Context) {
             );
         });
         components::module_section(cx, "OUTPUT", |cx| {
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "MIX",
                 "haas_mix",
+                crate::knob::KnobKind::Indigo,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.haas.haas_mix,
             );

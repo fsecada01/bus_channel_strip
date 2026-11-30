@@ -54,6 +54,42 @@ pub const IMAGES: &[UiImage] = &[
         key: "api550_faceplate",
         bytes: include_bytes!("../assets/ui/api550_faceplate.png"),
     },
+    UiImage {
+        key: "buttercomp2_faceplate",
+        bytes: include_bytes!("../assets/ui/buttercomp2_faceplate.png"),
+    },
+    UiImage {
+        key: "pultec_faceplate",
+        bytes: include_bytes!("../assets/ui/pultec_faceplate.png"),
+    },
+    UiImage {
+        key: "transformer_faceplate",
+        bytes: include_bytes!("../assets/ui/transformer_faceplate.png"),
+    },
+    UiImage {
+        key: "punch_faceplate",
+        bytes: include_bytes!("../assets/ui/punch_faceplate.png"),
+    },
+    UiImage {
+        key: "haas_faceplate",
+        bytes: include_bytes!("../assets/ui/haas_faceplate.png"),
+    },
+    UiImage {
+        key: "knob_brass",
+        bytes: include_bytes!("../assets/ui/knob_brass.png"),
+    },
+    UiImage {
+        key: "knob_oxide",
+        bytes: include_bytes!("../assets/ui/knob_oxide.png"),
+    },
+    UiImage {
+        key: "knob_crimson",
+        bytes: include_bytes!("../assets/ui/knob_crimson.png"),
+    },
+    UiImage {
+        key: "knob_indigo",
+        bytes: include_bytes!("../assets/ui/knob_indigo.png"),
+    },
 ];
 
 /// Register every embedded image with vizia. Call once while building the editor, before the
@@ -89,14 +125,14 @@ mod tests {
     /// Knob sprites render at 192x192 so a ~60 css px knob stays sharp at the 200% zoom step.
     const KNOB_SIZE: (u32, u32) = (192, 192);
 
-    /// The 550 faceplate is stretched over the whole module card.
+    /// Every module faceplate is stretched over the whole module card.
     const FACEPLATE_SIZE: (u32, u32) = (512, 1024);
 
     fn expected_size(key: &str) -> (u32, u32) {
         match key {
             "brand_plate" | "brand_plate_hover" | "brand_plate_active" => PLATE_SIZE,
-            "knob_api_gain" | "knob_api_freq" | "knob_api_q" | "knob_pointer" => KNOB_SIZE,
-            "api550_faceplate" => FACEPLATE_SIZE,
+            k if k.starts_with("knob_") => KNOB_SIZE,
+            k if k.ends_with("_faceplate") => FACEPLATE_SIZE,
             other => panic!("add an expected pixel size for `{other}` to this test"),
         }
     }

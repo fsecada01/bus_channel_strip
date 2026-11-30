@@ -244,8 +244,8 @@ pub const COMPONENT_STYLES: &str = r#"
 
 .buttercomp2-theme {
     border: 3px solid #ff9640 !important;
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #38281b 0%, #2b1f15 45%, #22170f) !important;
+    background-image: url("buttercomp2_faceplate");
+    background-size: 100% 100%;
 }
 .buttercomp2-theme .module-title {
     color: #ffb070;
@@ -253,8 +253,8 @@ pub const COMPONENT_STYLES: &str = r#"
 
 .pultec-theme {
     border: 3px solid #ffd700 !important;
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #38311e 0%, #2b2617 45%, #221e12) !important;
+    background-image: url("pultec_faceplate");
+    background-size: 100% 100%;
 }
 .pultec-theme .module-title {
     color: #ffe055;
@@ -271,8 +271,8 @@ pub const COMPONENT_STYLES: &str = r#"
 
 .transformer-theme {
     border: 3px solid #cc6633 !important;
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #33211a 0%, #261810 45%, #1d120c) !important;
+    background-image: url("transformer_faceplate");
+    background-size: 100% 100%;
 }
 .transformer-theme .module-title {
     color: #e08858;
@@ -280,8 +280,8 @@ pub const COMPONENT_STYLES: &str = r#"
 
 .punch-theme {
     border: 3px solid #ff3344 !important;
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #381c1f 0%, #2a1618 45%, #20101a) !important;
+    background-image: url("punch_faceplate");
+    background-size: 100% 100%;
 }
 .punch-theme .module-title {
     color: #ff6b78;
@@ -289,8 +289,8 @@ pub const COMPONENT_STYLES: &str = r#"
 
 .haas-theme {
     border: 3px solid #8ca0d2 !important;
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #1e2238 0%, #181b2d 45%, #121527) !important;
+    background-image: url("haas_faceplate");
+    background-size: 100% 100%;
 }
 .haas-theme .module-title {
     color: #b4c0e4;
@@ -2001,20 +2001,39 @@ scrollbar .thumb:hover {
 }
 
 .theme-daylight .buttercomp2-theme {
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #f4e6d2 0%, #ecd9c0 45%, #e2ccac) !important;
+    background-image: url("buttercomp2_faceplate");
+    background-size: 100% 100%;
 }
 .theme-daylight .buttercomp2-theme .module-name {
-    color: #a8500c !important;
+    color: #ffb070;
+}
+.theme-daylight .buttercomp2-theme .param-label,
+.theme-daylight .buttercomp2-theme .knob-value {
+    color: #e0e0e0;
+}
+.theme-daylight .buttercomp2-theme .section-label {
+    color: #c4c4c4;
+}
+.theme-daylight .buttercomp2-theme .module-type {
+    color: #b0b0b0;
 }
 
 .theme-daylight .pultec-theme {
-    border-color: #a8860c !important;
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #f2ecd2 0%, #e8dfbc 45%, #ded3a6) !important;
+    background-image: url("pultec_faceplate");
+    background-size: 100% 100%;
 }
 .theme-daylight .pultec-theme .module-name {
-    color: #7a5c00 !important;
+    color: #ffe055;
+}
+.theme-daylight .pultec-theme .param-label,
+.theme-daylight .pultec-theme .knob-value {
+    color: #e0e0e0;
+}
+.theme-daylight .pultec-theme .section-label {
+    color: #c4c4c4;
+}
+.theme-daylight .pultec-theme .module-type {
+    color: #b0b0b0;
 }
 
 .theme-daylight .dynamic-eq-theme {
@@ -2029,28 +2048,57 @@ scrollbar .thumb:hover {
 }
 
 .theme-daylight .transformer-theme {
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #f0ded2 0%, #e6ccbc 45%, #dcbaa6) !important;
+    background-image: url("transformer_faceplate");
+    background-size: 100% 100%;
 }
 .theme-daylight .transformer-theme .module-name {
-    color: #8a3c14 !important;
+    color: #e08858;
+}
+.theme-daylight .transformer-theme .param-label,
+.theme-daylight .transformer-theme .knob-value {
+    color: #e0e0e0;
+}
+.theme-daylight .transformer-theme .section-label {
+    color: #c4c4c4;
+}
+.theme-daylight .transformer-theme .module-type {
+    color: #b0b0b0;
 }
 
 .theme-daylight .punch-theme {
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #f4dcde 0%, #eacace 45%, #dfb7be) !important;
+    background-image: url("punch_faceplate");
+    background-size: 100% 100%;
 }
 .theme-daylight .punch-theme .module-name {
-    color: #a3172a !important;
+    color: #ff6b78;
+}
+.theme-daylight .punch-theme .param-label,
+.theme-daylight .punch-theme .knob-value {
+    color: #e0e0e0;
+}
+.theme-daylight .punch-theme .section-label {
+    color: #c4c4c4;
+}
+.theme-daylight .punch-theme .module-type {
+    color: #b0b0b0;
 }
 
 .theme-daylight .haas-theme {
-    border-color: #57689c !important;
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #dfe2f0 0%, #d0d3e6 45%, #c1c5dc) !important;
+    background-image: url("haas_faceplate");
+    background-size: 100% 100%;
 }
 .theme-daylight .haas-theme .module-name {
-    color: #374070 !important;
+    color: #b4c0e4;
+}
+.theme-daylight .haas-theme .param-label,
+.theme-daylight .haas-theme .knob-value {
+    color: #e0e0e0;
+}
+.theme-daylight .haas-theme .section-label {
+    color: #c4c4c4;
+}
+.theme-daylight .haas-theme .module-type {
+    color: #b0b0b0;
 }
 
 .theme-daylight .empty-theme {
@@ -2139,6 +2187,18 @@ scrollbar .thumb:hover {
 }
 .knob-q {
     background-image: url("knob_api_q");
+}
+.knob-brass {
+    background-image: url("knob_brass");
+}
+.knob-oxide {
+    background-image: url("knob_oxide");
+}
+.knob-crimson {
+    background-image: url("knob_crimson");
+}
+.knob-indigo {
+    background-image: url("knob_indigo");
 }
 .knob-pointer {
     background-image: url("knob_pointer");

@@ -33,6 +33,14 @@ pub enum KnobKind {
     Gain,
     Freq,
     Q,
+    /// Pultec.
+    Brass,
+    /// Transformer.
+    Oxide,
+    /// Punch.
+    Crimson,
+    /// Haas.
+    Indigo,
 }
 
 impl KnobKind {
@@ -41,6 +49,10 @@ impl KnobKind {
             KnobKind::Gain => "knob-gain",
             KnobKind::Freq => "knob-freq",
             KnobKind::Q => "knob-q",
+            KnobKind::Brass => "knob-brass",
+            KnobKind::Oxide => "knob-oxide",
+            KnobKind::Crimson => "knob-crimson",
+            KnobKind::Indigo => "knob-indigo",
         }
     }
 }
@@ -240,13 +252,19 @@ mod tests {
 
     #[test]
     fn every_kind_has_a_distinct_css_class() {
-        let names = [
-            KnobKind::Gain.class_name(),
-            KnobKind::Freq.class_name(),
-            KnobKind::Q.class_name(),
+        let kinds = [
+            KnobKind::Gain,
+            KnobKind::Freq,
+            KnobKind::Q,
+            KnobKind::Brass,
+            KnobKind::Oxide,
+            KnobKind::Crimson,
+            KnobKind::Indigo,
         ];
-        assert_ne!(names[0], names[1]);
-        assert_ne!(names[1], names[2]);
-        assert_ne!(names[0], names[2]);
+        for (i, a) in kinds.iter().enumerate() {
+            for b in &kinds[i + 1..] {
+                assert_ne!(a.class_name(), b.class_name());
+            }
+        }
     }
 }

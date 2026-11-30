@@ -1,7 +1,7 @@
 """Render the API 550 hardware kit with Blender (Phase 5).
 
 Usage (from the repo root):
-    blender -b -P scripts/render_api550_assets.py -- [--out assets/ui] [--samples 128] [--only knobs|faceplate|pointer]
+    blender -b -P scripts/render_api550_assets.py -- [--out assets/ui] [--samples 128] [--only knobs|faceplate|pointer|<asset names>]
 
 Outputs (all deterministic: Cycles CPU, fixed seed, no denoiser):
     knob_api_gain.png    192x192 RGBA  black skirt, orange anodized cap
@@ -32,6 +32,23 @@ KNOBS = {
     "knob_api_gain": (0.80, 0.30, 0.06),
     "knob_api_freq": (0.08, 0.34, 0.62),
     "knob_api_q": (0.48, 0.50, 0.53),
+    # One cap colour per remaining module; the label colours already tell them apart on screen.
+    "knob_brass": (0.62, 0.42, 0.08),  # Pultec
+    "knob_oxide": (0.42, 0.15, 0.06),  # Transformer
+    "knob_crimson": (0.62, 0.05, 0.09),  # Punch
+    "knob_indigo": (0.20, 0.26, 0.60),  # Haas
+}
+
+# name -> faceplate finish: base colour (linear), metallic, roughness, anisotropy,
+# brush scale (x, y) and bump strength. Dark so lettering and knobs read; the hue is the
+# module's accent from styles.rs.
+FACEPLATES = {
+    "api550_faceplate": ((0.095, 0.115, 0.135), 0.9, 0.42, 0.7, (1.2, 40.0), 0.5),
+    "buttercomp2_faceplate": ((0.115, 0.070, 0.036), 0.9, 0.45, 0.7, (1.2, 36.0), 0.5),
+    "pultec_faceplate": ((0.150, 0.125, 0.050), 0.9, 0.50, 0.6, (1.0, 28.0), 0.55),
+    "transformer_faceplate": ((0.110, 0.052, 0.030), 0.8, 0.58, 0.3, (3.0, 14.0), 0.8),
+    "punch_faceplate": ((0.140, 0.034, 0.044), 0.9, 0.40, 0.7, (1.2, 44.0), 0.5),
+    "haas_faceplate": ((0.050, 0.060, 0.125), 0.9, 0.42, 0.7, (1.2, 40.0), 0.5),
 }
 
 # Tick ring: the sweep matches the runtime pointer (-135 deg .. +135 deg from straight up).
@@ -280,21 +297,22 @@ def render_pointer(out_dir, samples):
     render_to(scene, out_dir / "knob_pointer.png")
 
 
-def render_faceplate(out_dir, samples):
+def render_faceplate(name, finish, out_dir, samples):
+    base, metallic, roughness, aniso, (bx, by), bump_strength = finish
     scene = reset_scene()
     configure_render(scene, samples, FACE_W, FACE_H, False)
     mat, nt, out = new_material("panel")
     texco = nt.nodes.new("ShaderNodeTexCoord")
     mapping = nt.nodes.new("ShaderNodeMapping")
     # Horizontal brushing, as on the brass plate but much finer and darker.
-    mapping.inputs["Scale"].default_value = (1.2, 40.0, 1.0)
+    mapping.inputs["Scale"].default_value = (bx, by, 1.0)
     streak = nt.nodes.new("ShaderNodeTexNoise")
     streak.inputs["Scale"].default_value = 1.0
     streak.inputs["Detail"].default_value = 6.0
     bump = nt.nodes.new("ShaderNodeBump")
-    bump.inputs["Strength"].default_value = 0.5
+    bump.inputs["Strength"].default_value = bump_strength
     bump.inputs["Distance"].default_value = 0.01
-    bsdf = principled(nt, (0.095, 0.115, 0.135), 0.9, 0.42, Anisotropic=0.7)
+    bsdf = principled(nt, base, metallic, roughness, Anisotropic=aniso)
     tangent = nt.nodes.new("ShaderNodeTangent")
     tangent.direction_type = "UV_MAP"
     tangent.uv_map = "UVMap"
@@ -336,19 +354,26 @@ def render_faceplate(out_dir, samples):
     bg.inputs["Color"].default_value = (0.2, 0.22, 0.25, 1.0)
     bg.inputs["Strength"].default_value = 0.35
     scene.world = world
-    render_to(scene, out_dir / "api550_faceplate.png")
+    render_to(scene, out_dir / f"{name}.png")
 
 
 def main():
     out_dir, samples, only = parse_args()
     out_dir.mkdir(parents=True, exist_ok=True)
-    if only in (None, "knobs"):
-        for name, rgb in KNOBS.items():
+    # --only takes a category (knobs, pointer, faceplate) or exact asset names, comma separated.
+    wanted = set(only.split(",")) if only else None
+
+    def want(category, name=None):
+        return wanted is None or category in wanted or (name in wanted if name else False)
+
+    for name, rgb in KNOBS.items():
+        if want("knobs", name):
             render_knob(name, rgb, out_dir, samples)
-    if only in (None, "pointer"):
+    if want("pointer", "knob_pointer"):
         render_pointer(out_dir, samples)
-    if only in (None, "faceplate"):
-        render_faceplate(out_dir, samples)
+    for name, finish in FACEPLATES.items():
+        if want("faceplate", name):
+            render_faceplate(name, finish, out_dir, samples)
 
 
 if __name__ == "__main__":
