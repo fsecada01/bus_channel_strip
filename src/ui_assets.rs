@@ -90,6 +90,22 @@ pub const IMAGES: &[UiImage] = &[
         key: "knob_indigo",
         bytes: include_bytes!("../assets/ui/knob_indigo.png"),
     },
+    UiImage {
+        key: "knob_chrome",
+        bytes: include_bytes!("../assets/ui/knob_chrome.png"),
+    },
+    UiImage {
+        key: "fet_faceplate",
+        bytes: include_bytes!("../assets/ui/fet_faceplate.png"),
+    },
+    UiImage {
+        key: "ratio_btn_off",
+        bytes: include_bytes!("../assets/ui/ratio_btn_off.png"),
+    },
+    UiImage {
+        key: "ratio_btn_on",
+        bytes: include_bytes!("../assets/ui/ratio_btn_on.png"),
+    },
 ];
 
 /// Register every embedded image with vizia. Call once while building the editor, before the
@@ -125,12 +141,16 @@ mod tests {
     /// Knob sprites render at 192x192 so a ~60 css px knob stays sharp at the 200% zoom step.
     const KNOB_SIZE: (u32, u32) = (192, 192);
 
+    /// Push-button sprites (FET ratio row), drawn about 46x29 css px.
+    const BUTTON_SIZE: (u32, u32) = (128, 80);
+
     /// Every module faceplate is stretched over the whole module card.
     const FACEPLATE_SIZE: (u32, u32) = (512, 1024);
 
     fn expected_size(key: &str) -> (u32, u32) {
         match key {
             "brand_plate" | "brand_plate_hover" | "brand_plate_active" => PLATE_SIZE,
+            k if k.starts_with("ratio_btn_") => BUTTON_SIZE,
             k if k.starts_with("knob_") => KNOB_SIZE,
             k if k.ends_with("_faceplate") => FACEPLATE_SIZE,
             other => panic!("add an expected pixel size for `{other}` to this test"),

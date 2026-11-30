@@ -87,6 +87,8 @@ mod sheen;
 use sheen::SheenModule;
 
 #[cfg(feature = "gui")]
+mod choice_buttons;
+#[cfg(feature = "gui")]
 mod components;
 #[cfg(feature = "gui")]
 mod editor;

@@ -2044,6 +2044,9 @@ fn build_full_slot(cx: &mut Context, slot_idx: usize, mt: ModuleType, theme: Mod
     let drag_source_signal = cx.data::<Data>().drag_source;
     let drop_target_signal = cx.data::<Data>().drop_target;
     let zoom_level_signal = cx.data::<Data>().zoom_level;
+    let fet_look = param_memo(cx, move |params| {
+        mt == ModuleType::ButterComp2 && compressor_is_fet(params)
+    });
     VStack::new(cx, |cx| {
         // ── Module header (name + eject + hide + LED) ────────────────
         HStack::new(cx, |cx| {
@@ -2081,6 +2084,8 @@ fn build_full_slot(cx: &mut Context, slot_idx: usize, mt: ModuleType, theme: Mod
     .gap(Pixels(4.0))
     .class("module-slot")
     .class(theme.class_name())
+    // ButterComp2 swaps its faceplate with the selected model (1176 FET: black crinkle).
+    .toggle_class("bc2-fet", fet_look)
     // Eligible-target class: lit on every slot OTHER than the drag source
     // while a drag is in flight. CSS pairs this with `:hover` to show the
     // active drop-target outline only on the slot the cursor is over.
@@ -2780,22 +2785,36 @@ fn build_optical_controls(cx: &mut Context) {
 
 /// 1176-style FET compressor control surface — Input, Output, Attack, Release, Ratio, Auto-Release, Mix.
 #[cfg(feature = "buttercomp2")]
+/// True when the ButterComp2 slot is set to the 1176 FET model (drives the faceplate swap).
+#[cfg(feature = "buttercomp2")]
+fn compressor_is_fet(params: &Arc<BusChannelStripParams>) -> bool {
+    params.buttercomp2.comp_model.value() == crate::buttercomp2::ButterComp2Model::Fet
+}
+
+#[cfg(not(feature = "buttercomp2"))]
+fn compressor_is_fet(_params: &Arc<BusChannelStripParams>) -> bool {
+    false
+}
+
 fn build_fet_controls(cx: &mut Context) {
+    use crate::knob::KnobKind::Chrome;
     VStack::new(cx, |cx| {
+        // Layout follows the 1176 front panel: input and output on top, then attack and
+        // release, then the ratio buttons.
         components::module_row(cx, |cx| {
-            components::create_knob(
+            components::create_big_knob(
                 cx,
                 "INPUT",
                 "comp_fet_input",
-                crate::knob::KnobKind::Gain,
+                Chrome,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.fet_input_db,
             );
-            components::create_knob(
+            components::create_big_knob(
                 cx,
                 "OUTPUT",
                 "comp_fet_output",
-                crate::knob::KnobKind::Gain,
+                Chrome,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.fet_output_db,
             );
@@ -2805,7 +2824,7 @@ fn build_fet_controls(cx: &mut Context) {
                 cx,
                 "ATTACK",
                 "comp_fet_atk",
-                crate::knob::KnobKind::Gain,
+                Chrome,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.fet_attack_ms,
             );
@@ -2813,34 +2832,25 @@ fn build_fet_controls(cx: &mut Context) {
                 cx,
                 "RELEASE",
                 "comp_fet_rel",
-                crate::knob::KnobKind::Gain,
+                Chrome,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.fet_release_ms,
             );
         });
-        components::module_row(cx, |cx| {
-            components::create_knob(
-                cx,
-                "RATIO",
-                "comp_fet_ratio",
-                crate::knob::KnobKind::Gain,
-                &cx.data::<Data>().params.clone(),
-                |p| &p.buttercomp2.fet_ratio,
-            );
-            components::create_bool_button(
-                cx,
-                "AUTO REL",
-                "comp_fet_auto",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.buttercomp2.fet_auto_release,
-            );
-        });
+        components::create_choice_buttons(
+            cx,
+            "RATIO",
+            "comp_fet_ratio",
+            &["4", "8", "12", "20", "ALL"],
+            &cx.data::<Data>().params.clone(),
+            |p| &p.buttercomp2.fet_ratio,
+        );
         components::module_row(cx, |cx| {
             components::create_knob(
                 cx,
                 "SC HP",
                 "comp_sc_hp",
-                crate::knob::KnobKind::Gain,
+                Chrome,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_sc_hp_freq,
             );
@@ -2848,9 +2858,17 @@ fn build_fet_controls(cx: &mut Context) {
                 cx,
                 "MIX",
                 "comp_dry_wet",
-                crate::knob::KnobKind::Gain,
+                Chrome,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_dry_wet,
+            );
+            components::create_toggle_button(
+                cx,
+                "AUTO REL",
+                "comp_fet_auto",
+                "AUTO",
+                &cx.data::<Data>().params.clone(),
+                |p| &p.buttercomp2.fet_auto_release,
             );
         });
     })

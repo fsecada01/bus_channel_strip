@@ -2175,6 +2175,10 @@ scrollbar .thumb:hover {
     width: 60px;
     height: 60px;
 }
+.knob-large .knob-stack {
+    width: 84px;
+    height: 84px;
+}
 .knob-face,
 .knob-pointer {
     background-size: 100% 100%;
@@ -2200,6 +2204,9 @@ scrollbar .thumb:hover {
 .knob-indigo {
     background-image: url("knob_indigo");
 }
+.knob-chrome {
+    background-image: url("knob_chrome");
+}
 .knob-pointer {
     background-image: url("knob_pointer");
 }
@@ -2211,6 +2218,32 @@ scrollbar .thumb:hover {
 .param-control.knob-control,
 .param-control.knob-control:hover {
     background-color: transparent;
+}
+
+/* ── Push buttons (src/choice_buttons.rs): 1176 ratio row and auto-release ────────── */
+.choice-btn {
+    background-image: url("ratio_btn_off");
+    background-size: 100% 100%;
+    height: 30px;
+    alignment: center;
+    text-align: center;
+    font-size: 12px;
+    font-weight: 700;
+    color: #aeb2b8;
+}
+.choice-btn-on {
+    background-image: url("ratio_btn_on");
+    color: #ffffff;
+}
+
+/* ── ButterComp2 in 1176 FET mode: the card swaps to a black crinkle faceplate ────── */
+.buttercomp2-theme.bc2-fet {
+    background-image: url("fet_faceplate");
+    background-size: 100% 100%;
+}
+.theme-daylight .buttercomp2-theme.bc2-fet {
+    background-image: url("fet_faceplate");
+    background-size: 100% 100%;
 }
 
 /* Zoom: content-only scaling. vizia-plug does not support runtime host-window

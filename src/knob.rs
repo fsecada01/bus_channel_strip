@@ -41,6 +41,8 @@ pub enum KnobKind {
     Crimson,
     /// Haas.
     Indigo,
+    /// ButterComp2 in 1176 FET mode.
+    Chrome,
 }
 
 impl KnobKind {
@@ -53,6 +55,7 @@ impl KnobKind {
             KnobKind::Oxide => "knob-oxide",
             KnobKind::Crimson => "knob-crimson",
             KnobKind::Indigo => "knob-indigo",
+            KnobKind::Chrome => "knob-chrome",
         }
     }
 }
@@ -260,6 +263,7 @@ mod tests {
             KnobKind::Oxide,
             KnobKind::Crimson,
             KnobKind::Indigo,
+            KnobKind::Chrome,
         ];
         for (i, a) in kinds.iter().enumerate() {
             for b in &kinds[i + 1..] {

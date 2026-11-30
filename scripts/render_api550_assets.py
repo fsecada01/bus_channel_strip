@@ -1,7 +1,7 @@
 """Render the API 550 hardware kit with Blender (Phase 5).
 
 Usage (from the repo root):
-    blender -b -P scripts/render_api550_assets.py -- [--out assets/ui] [--samples 128] [--only knobs|faceplate|pointer|<asset names>]
+    blender -b -P scripts/render_api550_assets.py -- [--out assets/ui] [--samples 128] [--only knobs|faceplate|pointer|buttons|<asset names>]
 
 Outputs (all deterministic: Cycles CPU, fixed seed, no denoiser):
     knob_api_gain.png    192x192 RGBA  black skirt, orange anodized cap
@@ -37,7 +37,12 @@ KNOBS = {
     "knob_oxide": (0.42, 0.15, 0.06),  # Transformer
     "knob_crimson": (0.62, 0.05, 0.09),  # Punch
     "knob_indigo": (0.20, 0.26, 0.60),  # Haas
+    "knob_chrome": (0.74, 0.75, 0.77),  # ButterComp2 in 1176 FET mode
 }
+
+# name -> lit. Push buttons for the FET ratio row (and its auto-release switch).
+BUTTONS = {"ratio_btn_off": False, "ratio_btn_on": True}
+BTN_W, BTN_H = 128, 80
 
 # name -> faceplate finish: base colour (linear), metallic, roughness, anisotropy,
 # brush scale (x, y) and bump strength. Dark so lettering and knobs read; the hue is the
@@ -48,6 +53,8 @@ FACEPLATES = {
     "pultec_faceplate": ((0.150, 0.125, 0.050), 0.9, 0.50, 0.6, (1.0, 28.0), 0.55),
     "transformer_faceplate": ((0.110, 0.052, 0.030), 0.8, 0.58, 0.3, (3.0, 14.0), 0.8),
     "punch_faceplate": ((0.140, 0.034, 0.044), 0.9, 0.40, 0.7, (1.2, 44.0), 0.5),
+    # 1176 look: near-black crinkle paint, no brushing.
+    "fet_faceplate": ((0.012, 0.012, 0.014), 0.0, 0.38, 0.0, (34.0, 34.0), 1.0, 0.35),
     "haas_faceplate": ((0.050, 0.060, 0.125), 0.9, 0.42, 0.7, (1.2, 40.0), 0.5),
 }
 
@@ -245,14 +252,7 @@ def render_to(scene, path):
     print(f"RENDERED {path} {path.stat().st_size} bytes")
 
 
-def render_knob(name, cap_rgb, out_dir, samples):
-    scene = reset_scene()
-    configure_render(scene, samples, KNOB_PX, KNOB_PX, True)
-    build_knob(scene, cap_rgb)
-    build_shadow_catcher()
-    # 3.6 units across: skirt radius 1 + tick ring to 1.42 + shadow margin.
-    build_camera(scene, 3.4)
-
+def studio_light(scene):
     # Key light from the upper left, soft; the shadow falls to the lower right.
     key = bpy.data.lights.new("key", "AREA")
     key.shape = "DISK"
@@ -271,6 +271,64 @@ def render_knob(name, cap_rgb, out_dir, samples):
     bg.inputs["Color"].default_value = (0.55, 0.57, 0.6, 1.0)
     bg.inputs["Strength"].default_value = 0.5
     scene.world = world
+
+
+def render_knob(name, cap_rgb, out_dir, samples):
+    scene = reset_scene()
+    configure_render(scene, samples, KNOB_PX, KNOB_PX, True)
+    build_knob(scene, cap_rgb)
+    build_shadow_catcher()
+    # 3.6 units across: skirt radius 1 + tick ring to 1.42 + shadow margin.
+    build_camera(scene, 3.4)
+
+    studio_light(scene)
+    render_to(scene, out_dir / f"{name}.png")
+
+
+def render_button(name, lit, out_dir, samples):
+    """Black glossy push button in a thin steel bezel; the lit one sits lower with an amber edge."""
+    scene = reset_scene()
+    configure_render(scene, samples, BTN_W, BTN_H, True)
+    body_m, nt, out = new_material("btn")
+    bsdf = principled(nt, (0.02, 0.02, 0.022), 0.0, 0.28, Specular_IOR_Level=0.7)
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    bezel_m, nt, out = new_material("bezel")
+    bsdf = principled(nt, (0.62, 0.63, 0.66), 0.9, 0.3)
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+
+    bpy.ops.mesh.primitive_cube_add()
+    bezel = bpy.context.active_object
+    bezel.scale = (0.86, 0.47, 0.03)
+    bezel.location = (0.0, 0.0, 0.03)
+    bezel.data.materials.append(bezel_m)
+
+    bpy.ops.mesh.primitive_cube_add()
+    body = bpy.context.active_object
+    drop = 0.05 if lit else 0.0
+    body.scale = (0.76, 0.38, 0.10)
+    body.location = (0.0, 0.0, 0.11 - drop)
+    mod = body.modifiers.new("bevel", "BEVEL")
+    mod.width = 0.07
+    mod.segments = 4
+    body.data.materials.append(body_m)
+    for poly in body.data.polygons:
+        poly.use_smooth = True
+
+    if lit:
+        glow_m, nt, out = new_material("glow")
+        emit = nt.nodes.new("ShaderNodeEmission")
+        emit.inputs["Color"].default_value = (1.0, 0.42, 0.04, 1.0)
+        emit.inputs["Strength"].default_value = 5.0
+        nt.links.new(emit.outputs["Emission"], out.inputs["Surface"])
+        bpy.ops.mesh.primitive_cube_add()
+        strip = bpy.context.active_object
+        strip.scale = (0.55, 0.018, 0.004)
+        strip.location = (0.0, -0.27, 0.215 - drop)
+        strip.data.materials.append(glow_m)
+
+    build_shadow_catcher()
+    build_camera(scene, 2.0)
+    studio_light(scene)
     render_to(scene, out_dir / f"{name}.png")
 
 
@@ -298,7 +356,8 @@ def render_pointer(out_dir, samples):
 
 
 def render_faceplate(name, finish, out_dir, samples):
-    base, metallic, roughness, aniso, (bx, by), bump_strength = finish
+    base, metallic, roughness, aniso, (bx, by), bump_strength, *extra = finish
+    bump_distance = extra[0] if extra else 0.01
     scene = reset_scene()
     configure_render(scene, samples, FACE_W, FACE_H, False)
     mat, nt, out = new_material("panel")
@@ -311,7 +370,7 @@ def render_faceplate(name, finish, out_dir, samples):
     streak.inputs["Detail"].default_value = 6.0
     bump = nt.nodes.new("ShaderNodeBump")
     bump.inputs["Strength"].default_value = bump_strength
-    bump.inputs["Distance"].default_value = 0.01
+    bump.inputs["Distance"].default_value = bump_distance
     bsdf = principled(nt, base, metallic, roughness, Anisotropic=aniso)
     tangent = nt.nodes.new("ShaderNodeTangent")
     tangent.direction_type = "UV_MAP"
@@ -371,6 +430,9 @@ def main():
             render_knob(name, rgb, out_dir, samples)
     if want("pointer", "knob_pointer"):
         render_pointer(out_dir, samples)
+    for name, lit in BUTTONS.items():
+        if want("buttons", name):
+            render_button(name, lit, out_dir, samples)
     for name, finish in FACEPLATES.items():
         if want("faceplate", name):
             render_faceplate(name, finish, out_dir, samples)
