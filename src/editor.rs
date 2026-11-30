@@ -1954,11 +1954,17 @@ fn create_master_section(cx: &mut Context) {
         .top(Pixels(0.0))
         .bottom(Pixels(0.0));
 
-        // create_gain_slider's wrapper is width(Stretch(1.0)), so this row needs
-        // a fixed width to stretch against (an Auto row collapses it to zero).
-        components::create_gain_slider(cx, "MASTER", crate::tooltips::NO_TOOLTIP, &params, |p| {
-            &p.global.gain
-        });
+        // The fader column is width(Stretch(1.0)), so this row needs a fixed width to stretch
+        // against (an Auto row collapses it to zero).
+        components::create_fader(
+            cx,
+            "MASTER",
+            crate::tooltips::NO_TOOLTIP,
+            crate::fader::FaderShape::WideShort,
+            crate::fader::FaderCap::Red,
+            &params,
+            |p| &p.global.gain,
+        );
     })
     .class("master-controls")
     .width(Pixels(260.0))
@@ -2683,7 +2689,7 @@ fn build_vca_controls(cx: &mut Context) {
                 cx,
                 "THRESH",
                 "comp_vca_thresh",
-                crate::knob::KnobKind::Slate,
+                crate::knob::KnobKind::Hex,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.vca_thresh,
             );
@@ -2691,7 +2697,7 @@ fn build_vca_controls(cx: &mut Context) {
                 cx,
                 "RATIO",
                 "comp_vca_ratio",
-                crate::knob::KnobKind::Slate,
+                crate::knob::KnobKind::Hex,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.vca_ratio,
             );
@@ -2701,7 +2707,7 @@ fn build_vca_controls(cx: &mut Context) {
                 cx,
                 "ATTACK",
                 "comp_vca_atk",
-                crate::knob::KnobKind::Slate,
+                crate::knob::KnobKind::Hex,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.vca_atk,
             );
@@ -2709,7 +2715,7 @@ fn build_vca_controls(cx: &mut Context) {
                 cx,
                 "RELEASE",
                 "comp_vca_rel",
-                crate::knob::KnobKind::Slate,
+                crate::knob::KnobKind::Hex,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.vca_rel,
             );
@@ -2719,7 +2725,7 @@ fn build_vca_controls(cx: &mut Context) {
                 cx,
                 "SC HP",
                 "comp_sc_hp",
-                crate::knob::KnobKind::Slate,
+                crate::knob::KnobKind::Hex,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_sc_hp_freq,
             );
@@ -2727,7 +2733,7 @@ fn build_vca_controls(cx: &mut Context) {
                 cx,
                 "MIX",
                 "comp_dry_wet",
-                crate::knob::KnobKind::Slate,
+                crate::knob::KnobKind::Hex,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_dry_wet,
             );
@@ -2815,7 +2821,7 @@ fn compressor_model_is(_params: &Arc<BusChannelStripParams>, _model_index: usize
 }
 
 fn build_fet_controls(cx: &mut Context) {
-    use crate::knob::KnobKind::Chrome;
+    use crate::knob::KnobKind::Fluted;
     VStack::new(cx, |cx| {
         // Layout follows the 1176 front panel: input and output on top, then attack and
         // release, then the ratio buttons.
@@ -2824,7 +2830,7 @@ fn build_fet_controls(cx: &mut Context) {
                 cx,
                 "INPUT",
                 "comp_fet_input",
-                Chrome,
+                Fluted,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.fet_input_db,
             );
@@ -2832,7 +2838,7 @@ fn build_fet_controls(cx: &mut Context) {
                 cx,
                 "OUTPUT",
                 "comp_fet_output",
-                Chrome,
+                Fluted,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.fet_output_db,
             );
@@ -2842,7 +2848,7 @@ fn build_fet_controls(cx: &mut Context) {
                 cx,
                 "ATTACK",
                 "comp_fet_atk",
-                Chrome,
+                Fluted,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.fet_attack_ms,
             );
@@ -2850,7 +2856,7 @@ fn build_fet_controls(cx: &mut Context) {
                 cx,
                 "RELEASE",
                 "comp_fet_rel",
-                Chrome,
+                Fluted,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.fet_release_ms,
             );
@@ -2868,7 +2874,7 @@ fn build_fet_controls(cx: &mut Context) {
                 cx,
                 "SC HP",
                 "comp_sc_hp",
-                Chrome,
+                Fluted,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_sc_hp_freq,
             );
@@ -2876,7 +2882,7 @@ fn build_fet_controls(cx: &mut Context) {
                 cx,
                 "MIX",
                 "comp_dry_wet",
-                Chrome,
+                Fluted,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_dry_wet,
             );
@@ -2913,7 +2919,7 @@ fn build_pultec_controls(cx: &mut Context) {
                     cx,
                     "FREQ",
                     "pultec_lf_boost_freq",
-                    crate::knob::KnobKind::Brass,
+                    crate::knob::KnobKind::Chicken,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_lf_boost_freq,
                 );
@@ -2939,7 +2945,7 @@ fn build_pultec_controls(cx: &mut Context) {
                     cx,
                     "ATTEN",
                     "pultec_lf_cut_freq",
-                    crate::knob::KnobKind::Brass,
+                    crate::knob::KnobKind::Chicken,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_lf_cut_freq,
                 );
@@ -2968,7 +2974,7 @@ fn build_pultec_controls(cx: &mut Context) {
                     cx,
                     "FREQ",
                     "pultec_hf_boost_freq",
-                    crate::knob::KnobKind::Brass,
+                    crate::knob::KnobKind::Chicken,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_hf_boost_freq,
                 );
@@ -2994,7 +3000,7 @@ fn build_pultec_controls(cx: &mut Context) {
                     cx,
                     "ATTEN",
                     "pultec_hf_cut_freq",
-                    crate::knob::KnobKind::Brass,
+                    crate::knob::KnobKind::Chicken,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_hf_cut_freq,
                 );
@@ -4240,6 +4246,15 @@ macro_rules! dyneq_band_col {
             dyneq_slider!(cx, "MODE", "dyneq_band1_mode", |p| &p.dynamic_eq.$mode);
             components::module_row(cx, |cx| {
                 let params = cx.data::<Data>().params.clone();
+                components::create_fader(
+                    cx,
+                    "THRESH",
+                    "dyneq_band1_threshold",
+                    crate::fader::FaderShape::Short,
+                    crate::fader::FaderCap::Black,
+                    &params,
+                    |p| &p.dynamic_eq.$thresh,
+                );
                 components::create_knob(
                     cx,
                     "FREQ",
@@ -4248,19 +4263,12 @@ macro_rules! dyneq_band_col {
                     &params,
                     |p| &p.dynamic_eq.$freq,
                 );
-                components::create_knob(
-                    cx,
-                    "THRESH",
-                    "dyneq_band1_threshold",
-                    crate::knob::KnobKind::Teal,
-                    &params,
-                    |p| &p.dynamic_eq.$thresh,
-                );
-                components::create_knob(
+                components::create_fader(
                     cx,
                     "GAIN",
                     "dyneq_band1_gain",
-                    crate::knob::KnobKind::Teal,
+                    crate::fader::FaderShape::Short,
+                    crate::fader::FaderCap::Black,
                     &params,
                     |p| &p.dynamic_eq.$gain,
                 );
@@ -4297,7 +4305,7 @@ macro_rules! dyneq_band_col {
                                     cx,
                                     "RATIO",
                                     "dyneq_band1_ratio",
-                                    crate::knob::KnobKind::Teal,
+                                    crate::knob::KnobKind::Hex,
                                     &params,
                                     |p| &p.dynamic_eq.$ratio,
                                 );
@@ -4305,7 +4313,7 @@ macro_rules! dyneq_band_col {
                                     cx,
                                     "Q",
                                     "dyneq_band1_q",
-                                    crate::knob::KnobKind::Teal,
+                                    crate::knob::KnobKind::Hex,
                                     &params,
                                     |p| &p.dynamic_eq.$q,
                                 );
@@ -4313,7 +4321,7 @@ macro_rules! dyneq_band_col {
                                     cx,
                                     "RANGE",
                                     "dyneq_band1_range",
-                                    crate::knob::KnobKind::Teal,
+                                    crate::knob::KnobKind::Hex,
                                     &params,
                                     |p| &p.dynamic_eq.$range,
                                 );
@@ -4324,7 +4332,7 @@ macro_rules! dyneq_band_col {
                                     cx,
                                     "ATTACK",
                                     "dyneq_band1_attack",
-                                    crate::knob::KnobKind::Teal,
+                                    crate::knob::KnobKind::Hex,
                                     &params,
                                     |p| &p.dynamic_eq.$atk,
                                 );
@@ -4332,7 +4340,7 @@ macro_rules! dyneq_band_col {
                                     cx,
                                     "RELEASE",
                                     "dyneq_band1_release",
-                                    crate::knob::KnobKind::Teal,
+                                    crate::knob::KnobKind::Hex,
                                     &params,
                                     |p| &p.dynamic_eq.$rel,
                                 );
@@ -4341,7 +4349,7 @@ macro_rules! dyneq_band_col {
                                         cx,
                                         "DET FREQ",
                                         "dyneq_band1_detector_freq",
-                                        crate::knob::KnobKind::Teal,
+                                        crate::knob::KnobKind::Hex,
                                         &params,
                                         |p| &p.dynamic_eq.$det_freq,
                                     );
@@ -5052,7 +5060,7 @@ fn build_transformer_controls(cx: &mut Context) {
                     cx,
                     "DRIVE",
                     "transformer_input_drive",
-                    crate::knob::KnobKind::Oxide,
+                    crate::knob::KnobKind::Davies,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.transformer.transformer_input_drive,
                 );
@@ -5060,7 +5068,7 @@ fn build_transformer_controls(cx: &mut Context) {
                     cx,
                     "SAT",
                     "transformer_input_saturation",
-                    crate::knob::KnobKind::Oxide,
+                    crate::knob::KnobKind::Davies,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.transformer.transformer_input_saturation,
                 );
@@ -5073,7 +5081,7 @@ fn build_transformer_controls(cx: &mut Context) {
                     cx,
                     "DRIVE",
                     "transformer_output_drive",
-                    crate::knob::KnobKind::Oxide,
+                    crate::knob::KnobKind::Davies,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.transformer.transformer_output_drive,
                 );
@@ -5081,7 +5089,7 @@ fn build_transformer_controls(cx: &mut Context) {
                     cx,
                     "SAT",
                     "transformer_output_saturation",
-                    crate::knob::KnobKind::Oxide,
+                    crate::knob::KnobKind::Davies,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.transformer.transformer_output_saturation,
                 );
@@ -5209,7 +5217,7 @@ fn build_punch_controls(cx: &mut Context) {
                     cx,
                     "IN",
                     "punch_input_gain",
-                    crate::knob::KnobKind::Crimson,
+                    crate::knob::KnobKind::Dual,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.punch.punch_input_gain,
                 );
@@ -5217,7 +5225,7 @@ fn build_punch_controls(cx: &mut Context) {
                     cx,
                     "OUT",
                     "punch_output_gain",
-                    crate::knob::KnobKind::Crimson,
+                    crate::knob::KnobKind::Dual,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.punch.punch_output_gain,
                 );
@@ -5225,7 +5233,7 @@ fn build_punch_controls(cx: &mut Context) {
                     cx,
                     "MIX",
                     "punch_mix",
-                    crate::knob::KnobKind::Crimson,
+                    crate::knob::KnobKind::Dual,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.punch.punch_mix,
                 );
@@ -5233,7 +5241,7 @@ fn build_punch_controls(cx: &mut Context) {
                     cx,
                     "WET HPF",
                     "punch_wet_hpf",
-                    crate::knob::KnobKind::Crimson,
+                    crate::knob::KnobKind::Dual,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.punch.punch_wet_hpf_hz,
                 );

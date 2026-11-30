@@ -91,10 +91,6 @@ pub const IMAGES: &[UiImage] = &[
         bytes: include_bytes!("../assets/ui/knob_indigo.png"),
     },
     UiImage {
-        key: "knob_chrome",
-        bytes: include_bytes!("../assets/ui/knob_chrome.png"),
-    },
-    UiImage {
         key: "fet_faceplate",
         bytes: include_bytes!("../assets/ui/fet_faceplate.png"),
     },
@@ -109,10 +105,6 @@ pub const IMAGES: &[UiImage] = &[
     UiImage {
         key: "knob_bakelite",
         bytes: include_bytes!("../assets/ui/knob_bakelite.png"),
-    },
-    UiImage {
-        key: "knob_slate",
-        bytes: include_bytes!("../assets/ui/knob_slate.png"),
     },
     UiImage {
         key: "optical_faceplate",

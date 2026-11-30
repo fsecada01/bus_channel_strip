@@ -2207,14 +2207,8 @@ scrollbar .thumb:hover {
 .knob-indigo {
     background-image: url("knob_indigo");
 }
-.knob-chrome {
-    background-image: url("knob_chrome");
-}
 .knob-bakelite {
     background-image: url("knob_bakelite");
-}
-.knob-slate {
-    background-image: url("knob_slate");
 }
 .knob-teal {
     background-image: url("knob_teal");

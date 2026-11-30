@@ -41,12 +41,8 @@ pub enum KnobKind {
     Crimson,
     /// Haas.
     Indigo,
-    /// ButterComp2 in 1176 FET mode.
-    Chrome,
     /// ButterComp2 in LA-2A (optical) mode.
     Bakelite,
-    /// ButterComp2 in VCA mode.
-    Slate,
     /// Dynamic EQ.
     Teal,
     /// Vintage pointer knob (Pultec frequency selectors).
@@ -71,9 +67,7 @@ impl KnobKind {
             KnobKind::Oxide => "knob-oxide",
             KnobKind::Crimson => "knob-crimson",
             KnobKind::Indigo => "knob-indigo",
-            KnobKind::Chrome => "knob-chrome",
             KnobKind::Bakelite => "knob-bakelite",
-            KnobKind::Slate => "knob-slate",
             KnobKind::Teal => "knob-teal",
             KnobKind::Chicken => "knob-chicken",
             KnobKind::Fluted => "knob-fluted",
@@ -312,9 +306,7 @@ mod tests {
             KnobKind::Oxide,
             KnobKind::Crimson,
             KnobKind::Indigo,
-            KnobKind::Chrome,
             KnobKind::Bakelite,
-            KnobKind::Slate,
             KnobKind::Teal,
             KnobKind::Chicken,
             KnobKind::Fluted,

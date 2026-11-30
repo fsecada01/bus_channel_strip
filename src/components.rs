@@ -502,32 +502,3 @@ pub fn create_expand_button<'c, 'p, F>(
 }
 
 // Specialized components for common parameter types
-
-pub fn create_gain_slider<'c, 'p, F>(
-    cx: &'c mut Context,
-    label: &'static str,
-    tooltip_id: &'static str,
-    params: &'p Arc<BusChannelStripParams>,
-    param_map: F,
-) where
-    'p: 'c,
-    F: 'static + Clone + Copy + Send + Sync + Fn(&Arc<BusChannelStripParams>) -> &FloatParam,
-{
-    attach_tooltip(
-        VStack::new(cx, |cx| {
-            Label::new(cx, label)
-                .class("param-label")
-                .height(Pixels(PARAM_LABEL_H))
-                .width(Stretch(1.0));
-
-            param_slider_with_tooltip(cx, params, param_map).class("gain-slider");
-        })
-        .class("param-control")
-        .class("gain-control")
-        .width(Stretch(1.0))
-        .height(Auto)
-        .top(Pixels(0.0))
-        .bottom(Pixels(0.0)),
-        tooltip_id,
-    );
-}

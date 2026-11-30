@@ -37,9 +37,7 @@ KNOBS = {
     "knob_oxide": (0.42, 0.15, 0.06),  # Transformer
     "knob_crimson": (0.62, 0.05, 0.09),  # Punch
     "knob_indigo": (0.20, 0.26, 0.60),  # Haas
-    "knob_chrome": (0.74, 0.75, 0.77),  # ButterComp2 in 1176 FET mode
     "knob_bakelite": (0.018, 0.018, 0.020),  # ButterComp2 in LA-2A (optical) mode
-    "knob_slate": (0.20, 0.27, 0.34),  # ButterComp2 in VCA mode
     "knob_teal": (0.10, 0.36, 0.30),  # Dynamic EQ
 }
 
