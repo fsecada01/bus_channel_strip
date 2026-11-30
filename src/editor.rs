@@ -2044,16 +2044,24 @@ fn build_full_slot(cx: &mut Context, slot_idx: usize, mt: ModuleType, theme: Mod
     let drag_source_signal = cx.data::<Data>().drag_source;
     let drop_target_signal = cx.data::<Data>().drop_target;
     let zoom_level_signal = cx.data::<Data>().zoom_level;
-    let fet_look = param_memo(cx, move |params| {
-        mt == ModuleType::ButterComp2 && compressor_is_fet(params)
-    });
+    let mut model_look = |model_index: usize| {
+        param_memo(cx, move |params| {
+            mt == ModuleType::ButterComp2 && compressor_model_is(params, model_index)
+        })
+    };
+    let fet_look = model_look(MODEL_FET);
+    let optical_look = model_look(MODEL_OPTICAL);
+    let vca_look = model_look(MODEL_VCA);
     VStack::new(cx, |cx| {
         // ── Module header (name + eject + hide + LED) ────────────────
         HStack::new(cx, |cx| {
             VStack::new(cx, |cx| {
-                Label::new(cx, module_type_name(mt))
-                    .class("module-name")
-                    .color(theme.accent_color());
+                let name = Label::new(cx, module_type_name(mt)).class("module-name");
+                // ButterComp2's name colour comes from CSS so the light Optical plate can
+                // override it; an inline colour would always win.
+                if mt != ModuleType::ButterComp2 {
+                    name.color(theme.accent_color());
+                }
                 Label::new(cx, module_type_subtitle(mt)).class("module-type");
             })
             .class("module-name-target")
@@ -2086,6 +2094,8 @@ fn build_full_slot(cx: &mut Context, slot_idx: usize, mt: ModuleType, theme: Mod
     .class(theme.class_name())
     // ButterComp2 swaps its faceplate with the selected model (1176 FET: black crinkle).
     .toggle_class("bc2-fet", fet_look)
+    .toggle_class("bc2-optical", optical_look)
+    .toggle_class("bc2-vca", vca_look)
     // Eligible-target class: lit on every slot OTHER than the drag source
     // while a drag is in flight. CSS pairs this with `:hover` to show the
     // active drop-target outline only on the slot the cursor is over.
@@ -2621,22 +2631,24 @@ fn build_buttercomp2_controls(cx: &mut Context) {
 /// Classic ButterComp2 control surface — Compress, Output, SC HP, Dry/Wet.
 fn build_classic_controls(cx: &mut Context) {
     VStack::new(cx, |cx| {
-        components::create_knob(
-            cx,
-            "COMPRESS",
-            "comp_compress",
-            crate::knob::KnobKind::Gain,
-            &cx.data::<Data>().params.clone(),
-            |p| &p.buttercomp2.comp_compress,
-        );
-        components::create_knob(
-            cx,
-            "OUTPUT",
-            "comp_output",
-            crate::knob::KnobKind::Gain,
-            &cx.data::<Data>().params.clone(),
-            |p| &p.buttercomp2.comp_output,
-        );
+        components::module_row(cx, |cx| {
+            components::create_big_knob(
+                cx,
+                "COMPRESS",
+                "comp_compress",
+                crate::knob::KnobKind::Gain,
+                &cx.data::<Data>().params.clone(),
+                |p| &p.buttercomp2.comp_compress,
+            );
+            components::create_big_knob(
+                cx,
+                "OUTPUT",
+                "comp_output",
+                crate::knob::KnobKind::Gain,
+                &cx.data::<Data>().params.clone(),
+                |p| &p.buttercomp2.comp_output,
+            );
+        });
         components::module_row(cx, |cx| {
             components::create_knob(
                 cx,
@@ -2667,19 +2679,19 @@ fn build_classic_controls(cx: &mut Context) {
 fn build_vca_controls(cx: &mut Context) {
     VStack::new(cx, |cx| {
         components::module_row(cx, |cx| {
-            components::create_knob(
+            components::create_big_knob(
                 cx,
                 "THRESH",
                 "comp_vca_thresh",
-                crate::knob::KnobKind::Gain,
+                crate::knob::KnobKind::Slate,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.vca_thresh,
             );
-            components::create_knob(
+            components::create_big_knob(
                 cx,
                 "RATIO",
                 "comp_vca_ratio",
-                crate::knob::KnobKind::Gain,
+                crate::knob::KnobKind::Slate,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.vca_ratio,
             );
@@ -2689,7 +2701,7 @@ fn build_vca_controls(cx: &mut Context) {
                 cx,
                 "ATTACK",
                 "comp_vca_atk",
-                crate::knob::KnobKind::Gain,
+                crate::knob::KnobKind::Slate,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.vca_atk,
             );
@@ -2697,7 +2709,7 @@ fn build_vca_controls(cx: &mut Context) {
                 cx,
                 "RELEASE",
                 "comp_vca_rel",
-                crate::knob::KnobKind::Gain,
+                crate::knob::KnobKind::Slate,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.vca_rel,
             );
@@ -2707,7 +2719,7 @@ fn build_vca_controls(cx: &mut Context) {
                 cx,
                 "SC HP",
                 "comp_sc_hp",
-                crate::knob::KnobKind::Gain,
+                crate::knob::KnobKind::Slate,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_sc_hp_freq,
             );
@@ -2715,7 +2727,7 @@ fn build_vca_controls(cx: &mut Context) {
                 cx,
                 "MIX",
                 "comp_dry_wet",
-                crate::knob::KnobKind::Gain,
+                crate::knob::KnobKind::Slate,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_dry_wet,
             );
@@ -2732,37 +2744,37 @@ fn build_vca_controls(cx: &mut Context) {
 fn build_optical_controls(cx: &mut Context) {
     VStack::new(cx, |cx| {
         components::module_row(cx, |cx| {
-            components::create_knob(
+            components::create_big_knob(
                 cx,
                 "THRESH",
                 "comp_opt_thresh",
-                crate::knob::KnobKind::Gain,
+                crate::knob::KnobKind::Bakelite,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.opt_thresh,
             );
+            components::create_big_knob(
+                cx,
+                "SPEED",
+                "comp_opt_speed",
+                crate::knob::KnobKind::Bakelite,
+                &cx.data::<Data>().params.clone(),
+                |p| &p.buttercomp2.opt_speed,
+            );
+        });
+        components::module_row(cx, |cx| {
             components::create_knob(
                 cx,
                 "CHAR %",
                 "comp_opt_char",
-                crate::knob::KnobKind::Gain,
+                crate::knob::KnobKind::Bakelite,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.opt_char,
             );
-        });
-        components::create_knob(
-            cx,
-            "SPEED",
-            "comp_opt_speed",
-            crate::knob::KnobKind::Gain,
-            &cx.data::<Data>().params.clone(),
-            |p| &p.buttercomp2.opt_speed,
-        );
-        components::module_row(cx, |cx| {
             components::create_knob(
                 cx,
                 "SC HP",
                 "comp_sc_hp",
-                crate::knob::KnobKind::Gain,
+                crate::knob::KnobKind::Bakelite,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_sc_hp_freq,
             );
@@ -2770,7 +2782,7 @@ fn build_optical_controls(cx: &mut Context) {
                 cx,
                 "MIX",
                 "comp_dry_wet",
-                crate::knob::KnobKind::Gain,
+                crate::knob::KnobKind::Bakelite,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_dry_wet,
             );
@@ -2785,14 +2797,20 @@ fn build_optical_controls(cx: &mut Context) {
 
 /// 1176-style FET compressor control surface — Input, Output, Attack, Release, Ratio, Auto-Release, Mix.
 #[cfg(feature = "buttercomp2")]
-/// True when the ButterComp2 slot is set to the 1176 FET model (drives the faceplate swap).
+/// `ButterComp2Model` discriminants, matching the `comp_model` switch in `build_controls_for_type`.
+const MODEL_OPTICAL: usize = 1;
+const MODEL_VCA: usize = 2;
+const MODEL_FET: usize = 3;
+
+/// True when the ButterComp2 slot is set to the model with discriminant `model_index`
+/// (drives the per-model faceplate swap).
 #[cfg(feature = "buttercomp2")]
-fn compressor_is_fet(params: &Arc<BusChannelStripParams>) -> bool {
-    params.buttercomp2.comp_model.value() == crate::buttercomp2::ButterComp2Model::Fet
+fn compressor_model_is(params: &Arc<BusChannelStripParams>, model_index: usize) -> bool {
+    params.buttercomp2.comp_model.value() as usize == model_index
 }
 
 #[cfg(not(feature = "buttercomp2"))]
-fn compressor_is_fet(_params: &Arc<BusChannelStripParams>) -> bool {
+fn compressor_model_is(_params: &Arc<BusChannelStripParams>, _model_index: usize) -> bool {
     false
 }
 

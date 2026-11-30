@@ -2207,6 +2207,12 @@ scrollbar .thumb:hover {
 .knob-chrome {
     background-image: url("knob_chrome");
 }
+.knob-bakelite {
+    background-image: url("knob_bakelite");
+}
+.knob-slate {
+    background-image: url("knob_slate");
+}
 .knob-pointer {
     background-image: url("knob_pointer");
 }
@@ -2236,13 +2242,53 @@ scrollbar .thumb:hover {
     color: #ffffff;
 }
 
-/* ── ButterComp2 in 1176 FET mode: the card swaps to a black crinkle faceplate ────── */
+/* ButterComp2 title: its accent, set here rather than inline (see build_full_slot). */
+.buttercomp2-theme .module-name {
+    color: #ff9640;
+}
+
+/* ── ButterComp2 per-model faceplates (class follows the model param; Classic keeps copper) ── */
 .buttercomp2-theme.bc2-fet {
     background-image: url("fet_faceplate");
     background-size: 100% 100%;
 }
 .theme-daylight .buttercomp2-theme.bc2-fet {
     background-image: url("fet_faceplate");
+    background-size: 100% 100%;
+}
+.buttercomp2-theme.bc2-vca {
+    background-image: url("vca_faceplate");
+    background-size: 100% 100%;
+}
+.theme-daylight .buttercomp2-theme.bc2-vca {
+    background-image: url("vca_faceplate");
+    background-size: 100% 100%;
+}
+/* Optical is a light LA-2A panel, so its lettering turns dark. */
+.buttercomp2-theme.bc2-optical {
+    background-image: url("optical_faceplate");
+    background-size: 100% 100%;
+}
+.buttercomp2-theme.bc2-optical .module-name,
+.theme-daylight .buttercomp2-theme.bc2-optical .module-name {
+    color: #7a3408;
+}
+.buttercomp2-theme.bc2-optical .module-type,
+.theme-daylight .buttercomp2-theme.bc2-optical .module-type {
+    color: #34322e;
+}
+.buttercomp2-theme.bc2-optical .param-label,
+.buttercomp2-theme.bc2-optical .knob-value,
+.theme-daylight .buttercomp2-theme.bc2-optical .param-label,
+.theme-daylight .buttercomp2-theme.bc2-optical .knob-value {
+    color: #1c1b19;
+}
+.buttercomp2-theme.bc2-optical .section-label,
+.theme-daylight .buttercomp2-theme.bc2-optical .section-label {
+    color: #34322e;
+}
+.theme-daylight .buttercomp2-theme.bc2-optical {
+    background-image: url("optical_faceplate");
     background-size: 100% 100%;
 }
 

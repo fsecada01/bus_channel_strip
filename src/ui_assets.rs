@@ -106,6 +106,22 @@ pub const IMAGES: &[UiImage] = &[
         key: "ratio_btn_on",
         bytes: include_bytes!("../assets/ui/ratio_btn_on.png"),
     },
+    UiImage {
+        key: "knob_bakelite",
+        bytes: include_bytes!("../assets/ui/knob_bakelite.png"),
+    },
+    UiImage {
+        key: "knob_slate",
+        bytes: include_bytes!("../assets/ui/knob_slate.png"),
+    },
+    UiImage {
+        key: "optical_faceplate",
+        bytes: include_bytes!("../assets/ui/optical_faceplate.png"),
+    },
+    UiImage {
+        key: "vca_faceplate",
+        bytes: include_bytes!("../assets/ui/vca_faceplate.png"),
+    },
 ];
 
 /// Register every embedded image with vizia. Call once while building the editor, before the

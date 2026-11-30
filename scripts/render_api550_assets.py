@@ -38,6 +38,8 @@ KNOBS = {
     "knob_crimson": (0.62, 0.05, 0.09),  # Punch
     "knob_indigo": (0.20, 0.26, 0.60),  # Haas
     "knob_chrome": (0.74, 0.75, 0.77),  # ButterComp2 in 1176 FET mode
+    "knob_bakelite": (0.018, 0.018, 0.020),  # ButterComp2 in LA-2A (optical) mode
+    "knob_slate": (0.20, 0.27, 0.34),  # ButterComp2 in VCA mode
 }
 
 # name -> lit. Push buttons for the FET ratio row (and its auto-release switch).
@@ -55,6 +57,10 @@ FACEPLATES = {
     "punch_faceplate": ((0.140, 0.034, 0.044), 0.9, 0.40, 0.7, (1.2, 44.0), 0.5),
     # 1176 look: near-black crinkle paint, no brushing.
     "fet_faceplate": ((0.012, 0.012, 0.014), 0.0, 0.38, 0.0, (34.0, 34.0), 1.0, 0.35),
+    # LA-2A look: light brushed silver-grey panel.
+    "optical_faceplate": ((0.95, 0.93, 0.86), 0.2, 0.48, 0.5, (1.2, 40.0), 0.4),
+    # VCA look: graphite panel, fine vertical brushing.
+    "vca_faceplate": ((0.052, 0.056, 0.062), 0.9, 0.42, 0.8, (1.0, 46.0), 0.5),
     "haas_faceplate": ((0.050, 0.060, 0.125), 0.9, 0.42, 0.7, (1.2, 40.0), 0.5),
 }
 
