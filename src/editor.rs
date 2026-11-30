@@ -1221,6 +1221,10 @@ pub(crate) fn create(
         cx.add_stylesheet(COMPONENT_STYLES)
             .expect("Failed to add stylesheet");
 
+        // Phase 5: register the embedded raster assets (brass brand plate) that the
+        // stylesheet refers to by key. Must happen before the first frame draws.
+        crate::ui_assets::load_all(cx);
+
         // #25: shorten vizia's default 1500ms tooltip hover-delay to the
         // 800ms this issue's DoD specifies. Applies app-wide to every
         // `.tooltip(...)` attached via `components::attach_tooltip`.
@@ -1950,11 +1954,17 @@ fn create_master_section(cx: &mut Context) {
         .top(Pixels(0.0))
         .bottom(Pixels(0.0));
 
-        // create_gain_slider's wrapper is width(Stretch(1.0)), so this row needs
-        // a fixed width to stretch against (an Auto row collapses it to zero).
-        components::create_gain_slider(cx, "MASTER", crate::tooltips::NO_TOOLTIP, &params, |p| {
-            &p.global.gain
-        });
+        // The fader column is width(Stretch(1.0)), so this row needs a fixed width to stretch
+        // against (an Auto row collapses it to zero).
+        components::create_fader(
+            cx,
+            "MASTER",
+            crate::tooltips::NO_TOOLTIP,
+            crate::fader::FaderShape::WideShort,
+            crate::fader::FaderCap::Red,
+            &params,
+            |p| &p.global.gain,
+        );
     })
     .class("master-controls")
     .width(Pixels(260.0))
@@ -2040,13 +2050,24 @@ fn build_full_slot(cx: &mut Context, slot_idx: usize, mt: ModuleType, theme: Mod
     let drag_source_signal = cx.data::<Data>().drag_source;
     let drop_target_signal = cx.data::<Data>().drop_target;
     let zoom_level_signal = cx.data::<Data>().zoom_level;
+    let mut model_look = |model_index: usize| {
+        param_memo(cx, move |params| {
+            mt == ModuleType::ButterComp2 && compressor_model_is(params, model_index)
+        })
+    };
+    let fet_look = model_look(MODEL_FET);
+    let optical_look = model_look(MODEL_OPTICAL);
+    let vca_look = model_look(MODEL_VCA);
     VStack::new(cx, |cx| {
         // ── Module header (name + eject + hide + LED) ────────────────
         HStack::new(cx, |cx| {
             VStack::new(cx, |cx| {
-                Label::new(cx, module_type_name(mt))
-                    .class("module-name")
-                    .color(theme.accent_color());
+                let name = Label::new(cx, module_type_name(mt)).class("module-name");
+                // ButterComp2's name colour comes from CSS so the light Optical plate can
+                // override it; an inline colour would always win.
+                if mt != ModuleType::ButterComp2 {
+                    name.color(theme.accent_color());
+                }
                 Label::new(cx, module_type_subtitle(mt)).class("module-type");
             })
             .class("module-name-target")
@@ -2077,6 +2098,10 @@ fn build_full_slot(cx: &mut Context, slot_idx: usize, mt: ModuleType, theme: Mod
     .gap(Pixels(4.0))
     .class("module-slot")
     .class(theme.class_name())
+    // ButterComp2 swaps its faceplate with the selected model (1176 FET: black crinkle).
+    .toggle_class("bc2-fet", fet_look)
+    .toggle_class("bc2-optical", optical_look)
+    .toggle_class("bc2-vca", vca_look)
     // Eligible-target class: lit on every slot OTHER than the drag source
     // while a drag is in flight. CSS pairs this with `:hover` to show the
     // active drop-target outline only on the slot the cursor is over.
@@ -2429,34 +2454,32 @@ fn build_empty_slot(cx: &mut Context, slot_idx: usize) {
 }
 
 fn build_api5500_controls(cx: &mut Context) {
+    use crate::knob::KnobKind;
     VStack::new(cx, |cx| {
         // ── Inline spectrum strip (issue #22) ────────────────────────────────
         Api5500ResponseStrip::new(cx, cx.data::<Data>().params.clone())
             .height(Pixels(32.0))
             .width(Stretch(1.0));
 
-        // ── Shelf bands: LF and HF side-by-side ──────────────────────────────
+        // ── Shelf bands: LF and HF side-by-side, FREQ + GAIN knobs each ──────
         HStack::new(cx, |cx| {
-            // Left: LF low shelf
             VStack::new(cx, |cx| {
                 Label::new(cx, "LF SHELF")
                     .class("section-label")
                     .height(Pixels(16.0))
                     .width(Stretch(1.0));
-                components::create_frequency_slider(
-                    cx,
-                    "FREQ",
-                    "lf_freq",
-                    &cx.data::<Data>().params.clone(),
-                    |p| &p.api5500.lf_freq,
-                );
-                components::create_gain_slider(
-                    cx,
-                    "GAIN",
-                    "lf_gain",
-                    &cx.data::<Data>().params.clone(),
-                    |p| &p.api5500.lf_gain,
-                );
+                HStack::new(cx, |cx| {
+                    let params = cx.data::<Data>().params.clone();
+                    components::create_knob(cx, "FREQ", "lf_freq", KnobKind::Freq, &params, |p| {
+                        &p.api5500.lf_freq
+                    });
+                    components::create_knob(cx, "GAIN", "lf_gain", KnobKind::Gain, &params, |p| {
+                        &p.api5500.lf_gain
+                    });
+                })
+                .gap(Pixels(2.0))
+                .height(Auto)
+                .width(Stretch(1.0));
             })
             .gap(Pixels(4.0))
             .height(Auto)
@@ -2464,26 +2487,23 @@ fn build_api5500_controls(cx: &mut Context) {
             .top(Pixels(0.0))
             .bottom(Pixels(0.0));
 
-            // Right: HF high shelf
             VStack::new(cx, |cx| {
                 Label::new(cx, "HF SHELF")
                     .class("section-label")
                     .height(Pixels(16.0))
                     .width(Stretch(1.0));
-                components::create_frequency_slider(
-                    cx,
-                    "FREQ",
-                    "hf_freq",
-                    &cx.data::<Data>().params.clone(),
-                    |p| &p.api5500.hf_freq,
-                );
-                components::create_gain_slider(
-                    cx,
-                    "GAIN",
-                    "hf_gain",
-                    &cx.data::<Data>().params.clone(),
-                    |p| &p.api5500.hf_gain,
-                );
+                HStack::new(cx, |cx| {
+                    let params = cx.data::<Data>().params.clone();
+                    components::create_knob(cx, "FREQ", "hf_freq", KnobKind::Freq, &params, |p| {
+                        &p.api5500.hf_freq
+                    });
+                    components::create_knob(cx, "GAIN", "hf_gain", KnobKind::Gain, &params, |p| {
+                        &p.api5500.hf_gain
+                    });
+                })
+                .gap(Pixels(2.0))
+                .height(Auto)
+                .width(Stretch(1.0));
             })
             .gap(Pixels(4.0))
             .height(Auto)
@@ -2497,78 +2517,65 @@ fn build_api5500_controls(cx: &mut Context) {
         .top(Pixels(0.0))
         .bottom(Pixels(0.0));
 
-        // ── Parametric bands: LMF → MF → HMF (low to high) ──────────────────
-        components::module_row(cx, |cx| {
-            components::create_frequency_slider(
-                cx,
-                "LMF",
-                "lmf_freq",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.api5500.lmf_freq,
-            );
-            components::create_gain_slider(
-                cx,
-                "GAIN",
-                "lmf_gain",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.api5500.lmf_gain,
-            );
-            components::create_param_slider(
-                cx,
-                "Q",
-                "lmf_q",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.api5500.lmf_q,
-            );
-        });
-        components::module_row(cx, |cx| {
-            components::create_frequency_slider(
-                cx,
-                "MF",
-                "mf_freq",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.api5500.mf_freq,
-            );
-            components::create_gain_slider(
-                cx,
-                "GAIN",
-                "mf_gain",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.api5500.mf_gain,
-            );
-            components::create_param_slider(
-                cx,
-                "Q",
-                "mf_q",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.api5500.mf_q,
-            );
-        });
-        components::module_row(cx, |cx| {
-            components::create_frequency_slider(
-                cx,
-                "HMF",
-                "hmf_freq",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.api5500.hmf_freq,
-            );
-            components::create_gain_slider(
-                cx,
-                "GAIN",
-                "hmf_gain",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.api5500.hmf_gain,
-            );
-            components::create_param_slider(
-                cx,
-                "Q",
-                "hmf_q",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.api5500.hmf_q,
-            );
-        });
+        // ── Parametric bands: LMF → MF → HMF (low to high), FREQ/GAIN/Q ──────
+        api5500_parametric_band(
+            cx,
+            "LMF",
+            ["lmf_freq", "lmf_gain", "lmf_q"],
+            |p| &p.api5500.lmf_freq,
+            |p| &p.api5500.lmf_gain,
+            |p| &p.api5500.lmf_q,
+        );
+        api5500_parametric_band(
+            cx,
+            "MF",
+            ["mf_freq", "mf_gain", "mf_q"],
+            |p| &p.api5500.mf_freq,
+            |p| &p.api5500.mf_gain,
+            |p| &p.api5500.mf_q,
+        );
+        api5500_parametric_band(
+            cx,
+            "HMF",
+            ["hmf_freq", "hmf_gain", "hmf_q"],
+            |p| &p.api5500.hmf_freq,
+            |p| &p.api5500.hmf_gain,
+            |p| &p.api5500.hmf_q,
+        );
     })
-    .gap(Pixels(6.0))
+    .gap(Pixels(10.0))
+    .height(Auto)
+    .width(Stretch(1.0))
+    .top(Pixels(0.0))
+    .bottom(Pixels(0.0));
+}
+
+/// One parametric band of the 550: a heading and three knobs (frequency, gain, Q).
+fn api5500_parametric_band(
+    cx: &mut Context,
+    title: &'static str,
+    tooltip_ids: [&'static str; 3],
+    freq: fn(&Arc<BusChannelStripParams>) -> &FloatParam,
+    gain: fn(&Arc<BusChannelStripParams>) -> &FloatParam,
+    q: fn(&Arc<BusChannelStripParams>) -> &FloatParam,
+) {
+    use crate::knob::KnobKind;
+    VStack::new(cx, |cx| {
+        Label::new(cx, title)
+            .class("section-label")
+            .height(Pixels(16.0))
+            .width(Stretch(1.0));
+        HStack::new(cx, |cx| {
+            let params = cx.data::<Data>().params.clone();
+            components::create_knob(cx, "FREQ", tooltip_ids[0], KnobKind::Freq, &params, freq);
+            components::create_knob(cx, "GAIN", tooltip_ids[1], KnobKind::Gain, &params, gain);
+            components::create_knob(cx, "Q", tooltip_ids[2], KnobKind::Q, &params, q);
+        })
+        .gap(Pixels(2.0))
+        .height(Auto)
+        .width(Stretch(1.0));
+    })
+    .gap(Pixels(4.0))
     .height(Auto)
     .width(Stretch(1.0))
     .top(Pixels(0.0))
@@ -2630,32 +2637,38 @@ fn build_buttercomp2_controls(cx: &mut Context) {
 /// Classic ButterComp2 control surface — Compress, Output, SC HP, Dry/Wet.
 fn build_classic_controls(cx: &mut Context) {
     VStack::new(cx, |cx| {
-        components::create_ratio_slider(
-            cx,
-            "COMPRESS",
-            "comp_compress",
-            &cx.data::<Data>().params.clone(),
-            |p| &p.buttercomp2.comp_compress,
-        );
-        components::create_gain_slider(
-            cx,
-            "OUTPUT",
-            "comp_output",
-            &cx.data::<Data>().params.clone(),
-            |p| &p.buttercomp2.comp_output,
-        );
         components::module_row(cx, |cx| {
-            components::create_frequency_slider(
+            components::create_big_knob(
+                cx,
+                "COMPRESS",
+                "comp_compress",
+                crate::knob::KnobKind::Gain,
+                &cx.data::<Data>().params.clone(),
+                |p| &p.buttercomp2.comp_compress,
+            );
+            components::create_big_knob(
+                cx,
+                "OUTPUT",
+                "comp_output",
+                crate::knob::KnobKind::Gain,
+                &cx.data::<Data>().params.clone(),
+                |p| &p.buttercomp2.comp_output,
+            );
+        });
+        components::module_row(cx, |cx| {
+            components::create_knob(
                 cx,
                 "SC HP",
                 "comp_sc_hp",
+                crate::knob::KnobKind::Gain,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_sc_hp_freq,
             );
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "DRY/WET",
                 "comp_dry_wet",
+                crate::knob::KnobKind::Gain,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_dry_wet,
             );
@@ -2672,49 +2685,55 @@ fn build_classic_controls(cx: &mut Context) {
 fn build_vca_controls(cx: &mut Context) {
     VStack::new(cx, |cx| {
         components::module_row(cx, |cx| {
-            components::create_param_slider(
+            components::create_big_knob(
                 cx,
                 "THRESH",
                 "comp_vca_thresh",
+                crate::knob::KnobKind::Hex,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.vca_thresh,
             );
-            components::create_ratio_slider(
+            components::create_big_knob(
                 cx,
                 "RATIO",
                 "comp_vca_ratio",
+                crate::knob::KnobKind::Hex,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.vca_ratio,
             );
         });
         components::module_row(cx, |cx| {
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "ATTACK",
                 "comp_vca_atk",
+                crate::knob::KnobKind::Hex,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.vca_atk,
             );
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "RELEASE",
                 "comp_vca_rel",
+                crate::knob::KnobKind::Hex,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.vca_rel,
             );
         });
         components::module_row(cx, |cx| {
-            components::create_frequency_slider(
+            components::create_knob(
                 cx,
                 "SC HP",
                 "comp_sc_hp",
+                crate::knob::KnobKind::Hex,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_sc_hp_freq,
             );
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "MIX",
                 "comp_dry_wet",
+                crate::knob::KnobKind::Hex,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_dry_wet,
             );
@@ -2731,40 +2750,45 @@ fn build_vca_controls(cx: &mut Context) {
 fn build_optical_controls(cx: &mut Context) {
     VStack::new(cx, |cx| {
         components::module_row(cx, |cx| {
-            components::create_param_slider(
+            components::create_big_knob(
                 cx,
                 "THRESH",
                 "comp_opt_thresh",
+                crate::knob::KnobKind::Davies,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.opt_thresh,
             );
-            components::create_param_slider(
+            components::create_big_knob(
+                cx,
+                "SPEED",
+                "comp_opt_speed",
+                crate::knob::KnobKind::Davies,
+                &cx.data::<Data>().params.clone(),
+                |p| &p.buttercomp2.opt_speed,
+            );
+        });
+        components::module_row(cx, |cx| {
+            components::create_knob(
                 cx,
                 "CHAR %",
                 "comp_opt_char",
+                crate::knob::KnobKind::Bakelite,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.opt_char,
             );
-        });
-        components::create_param_slider(
-            cx,
-            "SPEED",
-            "comp_opt_speed",
-            &cx.data::<Data>().params.clone(),
-            |p| &p.buttercomp2.opt_speed,
-        );
-        components::module_row(cx, |cx| {
-            components::create_frequency_slider(
+            components::create_knob(
                 cx,
                 "SC HP",
                 "comp_sc_hp",
+                crate::knob::KnobKind::Bakelite,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_sc_hp_freq,
             );
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "MIX",
                 "comp_dry_wet",
+                crate::knob::KnobKind::Bakelite,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_dry_wet,
             );
@@ -2779,70 +2803,96 @@ fn build_optical_controls(cx: &mut Context) {
 
 /// 1176-style FET compressor control surface — Input, Output, Attack, Release, Ratio, Auto-Release, Mix.
 #[cfg(feature = "buttercomp2")]
+/// `ButterComp2Model` discriminants, matching the `comp_model` switch in `build_controls_for_type`.
+const MODEL_OPTICAL: usize = 1;
+const MODEL_VCA: usize = 2;
+const MODEL_FET: usize = 3;
+
+/// True when the ButterComp2 slot is set to the model with discriminant `model_index`
+/// (drives the per-model faceplate swap).
+#[cfg(feature = "buttercomp2")]
+fn compressor_model_is(params: &Arc<BusChannelStripParams>, model_index: usize) -> bool {
+    params.buttercomp2.comp_model.value() as usize == model_index
+}
+
+#[cfg(not(feature = "buttercomp2"))]
+fn compressor_model_is(_params: &Arc<BusChannelStripParams>, _model_index: usize) -> bool {
+    false
+}
+
 fn build_fet_controls(cx: &mut Context) {
+    use crate::knob::KnobKind::Fluted;
     VStack::new(cx, |cx| {
+        // Layout follows the 1176 front panel: input and output on top, then attack and
+        // release, then the ratio buttons.
         components::module_row(cx, |cx| {
-            components::create_gain_slider(
+            components::create_big_knob(
                 cx,
                 "INPUT",
                 "comp_fet_input",
+                Fluted,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.fet_input_db,
             );
-            components::create_gain_slider(
+            components::create_big_knob(
                 cx,
                 "OUTPUT",
                 "comp_fet_output",
+                Fluted,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.fet_output_db,
             );
         });
         components::module_row(cx, |cx| {
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "ATTACK",
                 "comp_fet_atk",
+                Fluted,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.fet_attack_ms,
             );
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "RELEASE",
                 "comp_fet_rel",
+                Fluted,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.fet_release_ms,
             );
         });
+        components::create_choice_buttons(
+            cx,
+            "RATIO",
+            "comp_fet_ratio",
+            &["4", "8", "12", "20", "ALL"],
+            &cx.data::<Data>().params.clone(),
+            |p| &p.buttercomp2.fet_ratio,
+        );
         components::module_row(cx, |cx| {
-            components::create_param_slider(
-                cx,
-                "RATIO",
-                "comp_fet_ratio",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.buttercomp2.fet_ratio,
-            );
-            components::create_bool_button(
-                cx,
-                "AUTO REL",
-                "comp_fet_auto",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.buttercomp2.fet_auto_release,
-            );
-        });
-        components::module_row(cx, |cx| {
-            components::create_frequency_slider(
+            components::create_knob(
                 cx,
                 "SC HP",
                 "comp_sc_hp",
+                Fluted,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_sc_hp_freq,
             );
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "MIX",
                 "comp_dry_wet",
+                Fluted,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.buttercomp2.comp_dry_wet,
+            );
+            components::create_toggle_button(
+                cx,
+                "AUTO REL",
+                "comp_fet_auto",
+                "AUTO",
+                &cx.data::<Data>().params.clone(),
+                |p| &p.buttercomp2.fet_auto_release,
             );
         });
     })
@@ -2865,47 +2915,53 @@ fn build_pultec_controls(cx: &mut Context) {
         // EQP-1A boost+cut trick (boost at 60 Hz, cut at 200 Hz → tight lows).
         components::module_section(cx, "LOW FREQUENCY", |cx| {
             components::module_row(cx, |cx| {
-                components::create_frequency_slider(
+                components::create_knob(
                     cx,
                     "FREQ",
                     "pultec_lf_boost_freq",
+                    crate::knob::KnobKind::Chicken,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_lf_boost_freq,
                 );
-                components::create_gain_slider(
+                components::create_knob(
                     cx,
                     "BOOST",
                     "pultec_lf_boost_gain",
+                    crate::knob::KnobKind::Brass,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_lf_boost_gain,
                 );
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "BW",
                     "pultec_lf_bw",
+                    crate::knob::KnobKind::Brass,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_lf_boost_bandwidth,
                 );
             });
             components::module_row(cx, |cx| {
-                components::create_frequency_slider(
+                components::create_knob(
                     cx,
                     "ATTEN",
                     "pultec_lf_cut_freq",
+                    crate::knob::KnobKind::Chicken,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_lf_cut_freq,
                 );
-                components::create_gain_slider(
+                components::create_knob(
                     cx,
                     "ATTEN",
                     "pultec_lf_cut_gain",
+                    crate::knob::KnobKind::Brass,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_lf_cut_gain,
                 );
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "BW",
                     "pultec_lf_cut_bw",
+                    crate::knob::KnobKind::Brass,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_lf_cut_bandwidth,
                 );
@@ -2914,40 +2970,45 @@ fn build_pultec_controls(cx: &mut Context) {
         // HIGH FREQUENCY: boost and cut each on their own row (freq + gain/bw)
         components::module_section(cx, "HIGH FREQUENCY", |cx| {
             components::module_row(cx, |cx| {
-                components::create_frequency_slider(
+                components::create_knob(
                     cx,
                     "FREQ",
                     "pultec_hf_boost_freq",
+                    crate::knob::KnobKind::Chicken,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_hf_boost_freq,
                 );
-                components::create_gain_slider(
+                components::create_knob(
                     cx,
                     "BOOST",
                     "pultec_hf_boost_gain",
+                    crate::knob::KnobKind::Brass,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_hf_boost_gain,
                 );
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "BW",
                     "pultec_hf_boost_bandwidth",
+                    crate::knob::KnobKind::Brass,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_hf_boost_bandwidth,
                 );
             });
             components::module_row(cx, |cx| {
-                components::create_frequency_slider(
+                components::create_knob(
                     cx,
                     "ATTEN",
                     "pultec_hf_cut_freq",
+                    crate::knob::KnobKind::Chicken,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_hf_cut_freq,
                 );
-                components::create_gain_slider(
+                components::create_knob(
                     cx,
                     "ATTEN",
                     "pultec_hf_cut_gain",
+                    crate::knob::KnobKind::Brass,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.pultec.pultec_hf_cut_gain,
                 );
@@ -2955,10 +3016,11 @@ fn build_pultec_controls(cx: &mut Context) {
         });
         // OUTPUT: tube drive separate from the EQ bands
         components::module_section(cx, "OUTPUT", |cx| {
-            components::create_param_slider(
+            components::create_knob(
                 cx,
                 "TUBE DRIVE",
                 "pultec_tube_drive",
+                crate::knob::KnobKind::Brass,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.pultec.pultec_tube_drive,
             );
@@ -4180,32 +4242,45 @@ macro_rules! dyneq_band_col {
                 });
             }
 
-            // Tier 1 — always visible: MODE, FREQ, THRESH, GAIN
+            // Tier 1 — always visible: MODE, then FREQ / THRESH / GAIN knobs
             dyneq_slider!(cx, "MODE", "dyneq_band1_mode", |p| &p.dynamic_eq.$mode);
-            dyneq_slider!(cx, "FREQ", "dyneq_band1_freq", |p| &p.dynamic_eq.$freq);
-            VStack::new(cx, |cx| {
-                Label::new(cx, "THRESH")
-                    .class("dyneq-param-label")
-                    .height(Pixels(13.0))
-                    .width(Stretch(1.0));
+            components::module_row(cx, |cx| {
                 let params = cx.data::<Data>().params.clone();
-                components::attach_tooltip(
-                    components::param_slider_with_tooltip(cx, &params, |p| &p.dynamic_eq.$thresh)
-                        .height(Pixels(16.0)),
+                components::create_fader(
+                    cx,
+                    "THRESH",
                     "dyneq_band1_threshold",
+                    crate::fader::FaderShape::Short,
+                    crate::fader::FaderCap::Black,
+                    &params,
+                    |p| &p.dynamic_eq.$thresh,
                 );
-                DynEqTriggerBar::new(cx, $gr_data.clone(), params.clone(), $band_idx)
+                components::create_knob(
+                    cx,
+                    "FREQ",
+                    "dyneq_band1_freq",
+                    crate::knob::KnobKind::Teal,
+                    &params,
+                    |p| &p.dynamic_eq.$freq,
+                );
+                components::create_fader(
+                    cx,
+                    "GAIN",
+                    "dyneq_band1_gain",
+                    crate::fader::FaderShape::Short,
+                    crate::fader::FaderCap::Black,
+                    &params,
+                    |p| &p.dynamic_eq.$gain,
+                );
+            });
+            {
+                let params = cx.data::<Data>().params.clone();
+                DynEqTriggerBar::new(cx, $gr_data.clone(), params, $band_idx)
                     .height(Pixels(3.0))
                     .width(Stretch(1.0))
                     .top(Pixels(2.0))
                     .bottom(Pixels(0.0));
-            })
-            .class("param-control")
-            .width(Stretch(1.0))
-            .height(Auto)
-            .top(Pixels(0.0))
-            .bottom(Pixels(0.0));
-            dyneq_slider!(cx, "GAIN", "dyneq_band1_gain", |p| &p.dynamic_eq.$gain);
+            }
 
             // Tier 2 — conditionally built when band is expanded.
             // Uses Binding::new rather than .display() because .display(lens.map(...))
@@ -4224,42 +4299,79 @@ macro_rules! dyneq_band_col {
                 Binding::new(cx, dyneq_expand_gen_signal, move |cx| {
                     if expand_arc_tier2[$band_idx].load(Ordering::Relaxed) {
                         VStack::new(cx, |cx| {
-                            dyneq_slider!(cx, "RATIO", "dyneq_band1_ratio", |p| &p
-                                .dynamic_eq
-                                .$ratio);
-                            dyneq_slider!(cx, "Q", "dyneq_band1_q", |p| &p.dynamic_eq.$q);
-                            dyneq_slider!(cx, "ATK ms", "dyneq_band1_attack", |p| &p
-                                .dynamic_eq
-                                .$atk);
-                            dyneq_slider!(cx, "REL ms", "dyneq_band1_release", |p| &p
-                                .dynamic_eq
-                                .$rel);
-                            dyneq_slider!(cx, "RANGE dB", "dyneq_band1_range", |p| &p
-                                .dynamic_eq
-                                .$range);
-                            HStack::new(cx, |cx| {
+                            components::module_row(cx, |cx| {
+                                let params = cx.data::<Data>().params.clone();
+                                components::create_knob(
+                                    cx,
+                                    "RATIO",
+                                    "dyneq_band1_ratio",
+                                    crate::knob::KnobKind::Hex,
+                                    &params,
+                                    |p| &p.dynamic_eq.$ratio,
+                                );
+                                components::create_knob(
+                                    cx,
+                                    "Q",
+                                    "dyneq_band1_q",
+                                    crate::knob::KnobKind::Hex,
+                                    &params,
+                                    |p| &p.dynamic_eq.$q,
+                                );
+                                components::create_knob(
+                                    cx,
+                                    "RANGE",
+                                    "dyneq_band1_range",
+                                    crate::knob::KnobKind::Hex,
+                                    &params,
+                                    |p| &p.dynamic_eq.$range,
+                                );
+                            });
+                            components::module_row(cx, |cx| {
+                                let params = cx.data::<Data>().params.clone();
+                                components::create_knob(
+                                    cx,
+                                    "ATTACK",
+                                    "dyneq_band1_attack",
+                                    crate::knob::KnobKind::Hex,
+                                    &params,
+                                    |p| &p.dynamic_eq.$atk,
+                                );
+                                components::create_knob(
+                                    cx,
+                                    "RELEASE",
+                                    "dyneq_band1_release",
+                                    crate::knob::KnobKind::Hex,
+                                    &params,
+                                    |p| &p.dynamic_eq.$rel,
+                                );
                                 VStack::new(cx, |cx| {
-                                    let params = cx.data::<Data>().params.clone();
-                                    components::create_dyneq_bool_button(
+                                    components::create_knob(
                                         cx,
-                                        "LINK",
-                                        "dyneq_band1_detector_link",
+                                        "DET FREQ",
+                                        "dyneq_band1_detector_freq",
+                                        crate::knob::KnobKind::Hex,
                                         &params,
-                                        |p| &p.dynamic_eq.$link,
+                                        |p| &p.dynamic_eq.$det_freq,
                                     );
                                 })
-                                .width(Pixels(44.0))
+                                .width(Stretch(1.0))
                                 .height(Auto)
                                 .top(Pixels(0.0))
-                                .bottom(Pixels(0.0));
-                                dyneq_slider!(cx, "DET FREQ", "dyneq_band1_detector_freq", |p| &p
-                                    .dynamic_eq
-                                    .$det_freq)
+                                .bottom(Pixels(0.0))
                                 .toggle_class("dyneq-dimmed", linked.map(|l| *l));
+                            });
+                            VStack::new(cx, |cx| {
+                                let params = cx.data::<Data>().params.clone();
+                                components::create_dyneq_bool_button(
+                                    cx,
+                                    "LINK",
+                                    "dyneq_band1_detector_link",
+                                    &params,
+                                    |p| &p.dynamic_eq.$link,
+                                );
                             })
-                            .width(Stretch(1.0))
+                            .width(Pixels(44.0))
                             .height(Auto)
-                            .gap(Pixels(6.0))
                             .top(Pixels(0.0))
                             .bottom(Pixels(0.0));
                         })
@@ -4799,11 +4911,14 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
         let params = cx.data::<Data>().params.clone();
         match name {
             "BODY" => {
-                components::attach_tooltip(
-                    components::param_slider_with_tooltip(cx, &params, |p| &p.sheen.sheen_body_db)
-                        .class("sheen-slider")
-                        .height(Pixels(22.0)),
+                components::create_fader(
+                    cx,
+                    "GAIN",
                     "sheen_body_db",
+                    crate::fader::FaderShape::Tall,
+                    crate::fader::FaderCap::Ivory,
+                    &params,
+                    |p| &p.sheen.sheen_body_db,
                 );
                 components::attach_tooltip(
                     ParamButton::new(cx, &params.sheen.sheen_body_bypass)
@@ -4814,13 +4929,14 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
                 );
             }
             "PRESENCE" => {
-                components::attach_tooltip(
-                    components::param_slider_with_tooltip(cx, &params, |p| {
-                        &p.sheen.sheen_presence_db
-                    })
-                    .class("sheen-slider")
-                    .height(Pixels(22.0)),
+                components::create_fader(
+                    cx,
+                    "GAIN",
                     "sheen_presence_db",
+                    crate::fader::FaderShape::Tall,
+                    crate::fader::FaderCap::Ivory,
+                    &params,
+                    |p| &p.sheen.sheen_presence_db,
                 );
                 components::attach_tooltip(
                     ParamButton::new(cx, &params.sheen.sheen_presence_bypass)
@@ -4831,11 +4947,14 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
                 );
             }
             "AIR" => {
-                components::attach_tooltip(
-                    components::param_slider_with_tooltip(cx, &params, |p| &p.sheen.sheen_air_db)
-                        .class("sheen-slider")
-                        .height(Pixels(22.0)),
+                components::create_fader(
+                    cx,
+                    "GAIN",
                     "sheen_air_db",
+                    crate::fader::FaderShape::Tall,
+                    crate::fader::FaderCap::Ivory,
+                    &params,
+                    |p| &p.sheen.sheen_air_db,
                 );
                 components::attach_tooltip(
                     ParamButton::new(cx, &params.sheen.sheen_air_bypass)
@@ -4846,11 +4965,14 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
                 );
             }
             "WARMTH" => {
-                components::attach_tooltip(
-                    components::param_slider_with_tooltip(cx, &params, |p| &p.sheen.sheen_warmth)
-                        .class("sheen-slider")
-                        .height(Pixels(22.0)),
+                components::create_fader(
+                    cx,
+                    "AMOUNT",
                     "sheen_warmth",
+                    crate::fader::FaderShape::Tall,
+                    crate::fader::FaderCap::Ivory,
+                    &params,
+                    |p| &p.sheen.sheen_warmth,
                 );
                 components::attach_tooltip(
                     ParamButton::new(cx, &params.sheen.sheen_warmth_bypass)
@@ -4871,11 +4993,14 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
                 .width(Stretch(1.0));
             }
             "WIDTH" => {
-                components::attach_tooltip(
-                    components::param_slider_with_tooltip(cx, &params, |p| &p.sheen.sheen_width)
-                        .class("sheen-slider")
-                        .height(Pixels(22.0)),
+                components::create_fader(
+                    cx,
+                    "AMOUNT",
                     "sheen_width",
+                    crate::fader::FaderShape::Tall,
+                    crate::fader::FaderCap::Ivory,
+                    &params,
+                    |p| &p.sheen.sheen_width,
                 );
                 components::attach_tooltip(
                     ParamButton::new(cx, &params.sheen.sheen_width_bypass)
@@ -4919,10 +5044,11 @@ fn build_transformer_controls(cx: &mut Context) {
                 &cx.data::<Data>().params.clone(),
                 |p| &p.transformer.transformer_model,
             );
-            components::create_ratio_slider(
+            components::create_knob(
                 cx,
                 "COMP",
                 "transformer_compression",
+                crate::knob::KnobKind::Oxide,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.transformer.transformer_compression,
             );
@@ -4930,17 +5056,19 @@ fn build_transformer_controls(cx: &mut Context) {
         // Input stage: drive + saturation paired
         components::module_section(cx, "INPUT", |cx| {
             components::module_row(cx, |cx| {
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "DRIVE",
                     "transformer_input_drive",
+                    crate::knob::KnobKind::Davies,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.transformer.transformer_input_drive,
                 );
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "SAT",
                     "transformer_input_saturation",
+                    crate::knob::KnobKind::Davies,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.transformer.transformer_input_saturation,
                 );
@@ -4949,17 +5077,19 @@ fn build_transformer_controls(cx: &mut Context) {
         // Output stage: drive + saturation paired
         components::module_section(cx, "OUTPUT", |cx| {
             components::module_row(cx, |cx| {
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "DRIVE",
                     "transformer_output_drive",
+                    crate::knob::KnobKind::Davies,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.transformer.transformer_output_drive,
                 );
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "SAT",
                     "transformer_output_saturation",
+                    crate::knob::KnobKind::Davies,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.transformer.transformer_output_saturation,
                 );
@@ -4968,17 +5098,19 @@ fn build_transformer_controls(cx: &mut Context) {
         // Tone shaping: low/high response
         components::module_section(cx, "TONE", |cx| {
             components::module_row(cx, |cx| {
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "LOW",
                     "transformer_low_response",
+                    crate::knob::KnobKind::Oxide,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.transformer.transformer_low_response,
                 );
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "HIGH",
                     "transformer_high_response",
+                    crate::knob::KnobKind::Oxide,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.transformer.transformer_high_response,
                 );
@@ -5017,28 +5149,30 @@ fn build_punch_controls(cx: &mut Context) {
         });
         components::module_section(cx, "CLIPPER", |cx| {
             components::module_row(cx, |cx| {
-                components::create_gain_slider(
+                components::create_knob(
                     cx,
                     "THRESH",
                     "punch_threshold",
+                    crate::knob::KnobKind::Crimson,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.punch.punch_threshold,
                 );
+                components::create_knob(
+                    cx,
+                    "SOFT",
+                    "punch_softness",
+                    crate::knob::KnobKind::Crimson,
+                    &cx.data::<Data>().params.clone(),
+                    |p| &p.punch.punch_softness,
+                );
+            });
+            components::module_row(cx, |cx| {
                 components::create_param_slider(
                     cx,
                     "MODE",
                     "punch_clip_mode",
                     &cx.data::<Data>().params.clone(),
                     |p| &p.punch.punch_clip_mode,
-                );
-            });
-            components::module_row(cx, |cx| {
-                components::create_param_slider(
-                    cx,
-                    "SOFT",
-                    "punch_softness",
-                    &cx.data::<Data>().params.clone(),
-                    |p| &p.punch.punch_softness,
                 );
                 components::create_param_slider(
                     cx,
@@ -5051,58 +5185,63 @@ fn build_punch_controls(cx: &mut Context) {
         });
         components::module_section(cx, "TRANSIENTS", |cx| {
             components::module_row(cx, |cx| {
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "ATTACK",
                     "punch_attack",
+                    crate::knob::KnobKind::Crimson,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.punch.punch_attack,
                 );
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "SUSTAIN",
                     "punch_sustain",
+                    crate::knob::KnobKind::Crimson,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.punch.punch_sustain,
                 );
+                components::create_knob(
+                    cx,
+                    "SENS",
+                    "punch_sensitivity",
+                    crate::knob::KnobKind::Crimson,
+                    &cx.data::<Data>().params.clone(),
+                    |p| &p.punch.punch_sensitivity,
+                );
             });
-            components::create_param_slider(
-                cx,
-                "SENS",
-                "punch_sensitivity",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.punch.punch_sensitivity,
-            );
         });
         components::module_section(cx, "OUTPUT", |cx| {
             components::module_row(cx, |cx| {
-                components::create_gain_slider(
+                components::create_knob(
                     cx,
                     "IN",
                     "punch_input_gain",
+                    crate::knob::KnobKind::Dual,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.punch.punch_input_gain,
                 );
-                components::create_gain_slider(
+                components::create_knob(
                     cx,
                     "OUT",
                     "punch_output_gain",
+                    crate::knob::KnobKind::Dual,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.punch.punch_output_gain,
                 );
-            });
-            components::module_row(cx, |cx| {
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "MIX",
                     "punch_mix",
+                    crate::knob::KnobKind::Dual,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.punch.punch_mix,
                 );
-                components::create_frequency_slider(
+                components::create_knob(
                     cx,
                     "WET HPF",
                     "punch_wet_hpf",
+                    crate::knob::KnobKind::Dual,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.punch.punch_wet_hpf_hz,
                 );
@@ -5121,17 +5260,21 @@ fn build_haas_controls(cx: &mut Context) {
     VStack::new(cx, |cx| {
         components::module_section(cx, "M/S GAIN", |cx| {
             components::module_row(cx, |cx| {
-                components::create_gain_slider(
+                components::create_fader(
                     cx,
                     "MID",
                     "haas_mid_gain",
+                    crate::fader::FaderShape::Tall,
+                    crate::fader::FaderCap::Black,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.haas.haas_mid_gain,
                 );
-                components::create_gain_slider(
+                components::create_fader(
                     cx,
                     "SIDE",
                     "haas_side_gain",
+                    crate::fader::FaderShape::Tall,
+                    crate::fader::FaderCap::Ivory,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.haas.haas_side_gain,
                 );
@@ -5139,17 +5282,19 @@ fn build_haas_controls(cx: &mut Context) {
         });
         components::module_section(cx, "COMB", |cx| {
             components::module_row(cx, |cx| {
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "DEPTH",
                     "haas_comb_depth",
+                    crate::knob::KnobKind::Indigo,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.haas.haas_comb_depth,
                 );
-                components::create_param_slider(
+                components::create_knob(
                     cx,
                     "TIME",
                     "haas_comb_time",
+                    crate::knob::KnobKind::Indigo,
                     &cx.data::<Data>().params.clone(),
                     |p| &p.haas.haas_comb_time,
                 );
@@ -5163,10 +5308,12 @@ fn build_haas_controls(cx: &mut Context) {
             );
         });
         components::module_section(cx, "OUTPUT", |cx| {
-            components::create_param_slider(
+            components::create_fader(
                 cx,
                 "MIX",
                 "haas_mix",
+                crate::fader::FaderShape::Wide,
+                crate::fader::FaderCap::Black,
                 &cx.data::<Data>().params.clone(),
                 |p| &p.haas.haas_mix,
             );

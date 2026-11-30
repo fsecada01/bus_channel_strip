@@ -87,13 +87,21 @@ mod sheen;
 use sheen::SheenModule;
 
 #[cfg(feature = "gui")]
+mod choice_buttons;
+#[cfg(feature = "gui")]
 mod components;
 #[cfg(feature = "gui")]
 mod editor;
 #[cfg(feature = "gui")]
+mod fader;
+#[cfg(feature = "gui")]
 mod icons;
 #[cfg(feature = "gui")]
+mod knob;
+#[cfg(feature = "gui")]
 mod styles;
+#[cfg(feature = "gui")]
+mod ui_assets;
 
 /// Compute RMS across all channels from a slice-of-slices buffer view.
 /// Allocation-free; safe to call on the audio thread.

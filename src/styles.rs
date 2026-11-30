@@ -52,26 +52,37 @@ pub const COMPONENT_STYLES: &str = r#"
 }
 
 /* Brass plate — the brand mark IS the front-panel surface for the hidden
-   Sheen module. vizia's CSS in this version does NOT reliably render
-   multi-stop diagonal gradients on arbitrary stacks (the rule parses but
-   the surface paints transparent), so we use a flat brass fill plus a
-   bright border for the "stamped" feel. :hover brightens the fill;
-   .brand-plate-active stays bright while the back view is open so users
-   always know how to flip back. */
+   Sheen module. The face is a raster image (src/ui_assets.rs, registered under
+   the keys used below) stretched to the plate; `background-color` stays as the
+   fallback if an image ever fails to decode. :hover swaps in the brighter
+   variant; .brand-plate-active keeps the darker variant plus a bright border
+   while the back view is open so users always know how to flip back.
+
+   Padding MUST be the four longhands. With the `padding: 8px 12px` shorthand
+   on this rule vizia painted nothing at all (no fill, border or image), so the
+   plate was invisible; confirmed by toggling just that line in the standalone
+   build. Cause unknown; other rules using the shorthand render fine. */
 .brand-plate-brass {
     background-color: #c8a04a;
+    background-image: url("brand_plate");
+    background-size: 100% 100%;
     border: 2px solid #806020;
     border-radius: 4px;
-    padding: 8px 12px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+    padding-left: 12px;
+    padding-right: 12px;
 }
 
 .brand-plate-brass:hover {
     background-color: #e8c878;
+    background-image: url("brand_plate_hover");
     border-color: #ffd870;
 }
 
 .brand-plate-active {
     background-color: #b89040;
+    background-image: url("brand_plate_active");
     border-color: #ffd870;
 }
 
@@ -224,8 +235,8 @@ pub const COMPONENT_STYLES: &str = r#"
 
 .api5500-theme {
     border: 3px solid #40a0d0 !important;
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #263945 0%, #1e2d38 45%, #182530) !important;
+    background-image: url("api550_faceplate");
+    background-size: 100% 100%;
 }
 .api5500-theme .module-title {
     color: #7fc8e8;
@@ -233,8 +244,8 @@ pub const COMPONENT_STYLES: &str = r#"
 
 .buttercomp2-theme {
     border: 3px solid #ff9640 !important;
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #38281b 0%, #2b1f15 45%, #22170f) !important;
+    background-image: url("buttercomp2_faceplate");
+    background-size: 100% 100%;
 }
 .buttercomp2-theme .module-title {
     color: #ffb070;
@@ -242,8 +253,8 @@ pub const COMPONENT_STYLES: &str = r#"
 
 .pultec-theme {
     border: 3px solid #ffd700 !important;
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #38311e 0%, #2b2617 45%, #221e12) !important;
+    background-image: url("pultec_faceplate");
+    background-size: 100% 100%;
 }
 .pultec-theme .module-title {
     color: #ffe055;
@@ -251,8 +262,8 @@ pub const COMPONENT_STYLES: &str = r#"
 
 .dynamic-eq-theme {
     border: 3px solid #66cc66 !important;
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #263825 0%, #1c2a1c 45%, #162216) !important;
+    background-image: url("dyneq_faceplate");
+    background-size: 100% 100%;
 }
 .dynamic-eq-theme .module-title {
     color: #8fdf8f;
@@ -260,8 +271,8 @@ pub const COMPONENT_STYLES: &str = r#"
 
 .transformer-theme {
     border: 3px solid #cc6633 !important;
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #33211a 0%, #261810 45%, #1d120c) !important;
+    background-image: url("transformer_faceplate");
+    background-size: 100% 100%;
 }
 .transformer-theme .module-title {
     color: #e08858;
@@ -269,8 +280,8 @@ pub const COMPONENT_STYLES: &str = r#"
 
 .punch-theme {
     border: 3px solid #ff3344 !important;
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #381c1f 0%, #2a1618 45%, #20101a) !important;
+    background-image: url("punch_faceplate");
+    background-size: 100% 100%;
 }
 .punch-theme .module-title {
     color: #ff6b78;
@@ -278,8 +289,8 @@ pub const COMPONENT_STYLES: &str = r#"
 
 .haas-theme {
     border: 3px solid #8ca0d2 !important;
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #1e2238 0%, #181b2d 45%, #121527) !important;
+    background-image: url("haas_faceplate");
+    background-size: 100% 100%;
 }
 .haas-theme .module-title {
     color: #b4c0e4;
@@ -1403,8 +1414,8 @@ scrollbar .thumb:hover {
    and band columns pop against it. Darker gradient at edges for a vignette
    feel without box-shadow. */
 .dyneq-back-view {
-    background-color: transparent;
-    background-image: linear-gradient(165deg, #1e2e1e 0%, #152015 45%, #0f180f);
+    background-image: url("dyneq_backplate");
+    background-size: 100% 100%;
     border: 2px solid #66cc66;
     border-radius: 8px;
 }
@@ -1593,8 +1604,8 @@ scrollbar .thumb:hover {
    with brass border so the back view feels like the inside of a vintage
    compressor — not a different plugin altogether. */
 .sheen-back-view {
-    background-color: transparent;
-    background-image: linear-gradient(165deg, #1d1610 0%, #14100a 45%, #0d0a06);
+    background-image: url("sheen_backplate");
+    background-size: 100% 100%;
     border: 2px solid #c8a04a;
     border-radius: 8px;
 }
@@ -1963,65 +1974,134 @@ scrollbar .thumb:hover {
    kept at the same accent hue (darkened where needed for contrast against
    the light rail), title text switched from a light tint to a dark one. */
 
+/* The 550 is a dark anodized faceplate in both themes (hardware does not relight with
+   the room), so Daylight keeps the same background and restores light lettering. */
 .theme-daylight .api5500-theme {
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #dceaf2 0%, #cfe1ec 45%, #c2d7e6) !important;
+    background-image: url("api550_faceplate");
+    background-size: 100% 100%;
 }
 .theme-daylight .api5500-theme .module-name {
-    color: #0b6690 !important;
+    color: #7fc8e8 !important;
+}
+.theme-daylight .api5500-theme .param-label,
+.theme-daylight .api5500-theme .knob-value {
+    color: #e0e0e0;
+}
+.theme-daylight .api5500-theme .section-label {
+    color: #b8c4cc;
+}
+.theme-daylight .api5500-theme .module-type {
+    color: #aab6be;
+}
+.theme-daylight .api5500-theme .frequency-control .param-label {
+    color: #40a0d0;
+}
+.theme-daylight .api5500-theme .gain-control .param-label {
+    color: #ff9640;
 }
 
 .theme-daylight .buttercomp2-theme {
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #f4e6d2 0%, #ecd9c0 45%, #e2ccac) !important;
+    background-image: url("buttercomp2_faceplate");
+    background-size: 100% 100%;
 }
 .theme-daylight .buttercomp2-theme .module-name {
-    color: #a8500c !important;
+    color: #ffb070;
+}
+.theme-daylight .buttercomp2-theme .param-label,
+.theme-daylight .buttercomp2-theme .knob-value {
+    color: #e0e0e0;
+}
+.theme-daylight .buttercomp2-theme .section-label {
+    color: #c4c4c4;
+}
+.theme-daylight .buttercomp2-theme .module-type {
+    color: #b0b0b0;
 }
 
 .theme-daylight .pultec-theme {
-    border-color: #a8860c !important;
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #f2ecd2 0%, #e8dfbc 45%, #ded3a6) !important;
+    background-image: url("pultec_faceplate");
+    background-size: 100% 100%;
 }
 .theme-daylight .pultec-theme .module-name {
-    color: #7a5c00 !important;
+    color: #ffe055;
+}
+.theme-daylight .pultec-theme .param-label,
+.theme-daylight .pultec-theme .knob-value {
+    color: #e0e0e0;
+}
+.theme-daylight .pultec-theme .section-label {
+    color: #c4c4c4;
+}
+.theme-daylight .pultec-theme .module-type {
+    color: #b0b0b0;
 }
 
 .theme-daylight .dynamic-eq-theme {
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #dcf0dc 0%, #cce6cc 45%, #bcdcbc) !important;
+    background-image: url("dyneq_faceplate");
+    background-size: 100% 100%;
 }
 .theme-daylight .dynamic-eq-theme .module-name {
-    color: #1c6b1c !important;
+    color: #8fdf8f;
+}
+.theme-daylight .dynamic-eq-theme .module-type {
+    color: #b0b0b0;
 }
 .theme-daylight .dyneq-card-desc {
-    color: #5c6b5c;
+    color: #a8bca8;
 }
 
 .theme-daylight .transformer-theme {
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #f0ded2 0%, #e6ccbc 45%, #dcbaa6) !important;
+    background-image: url("transformer_faceplate");
+    background-size: 100% 100%;
 }
 .theme-daylight .transformer-theme .module-name {
-    color: #8a3c14 !important;
+    color: #e08858;
+}
+.theme-daylight .transformer-theme .param-label,
+.theme-daylight .transformer-theme .knob-value {
+    color: #e0e0e0;
+}
+.theme-daylight .transformer-theme .section-label {
+    color: #c4c4c4;
+}
+.theme-daylight .transformer-theme .module-type {
+    color: #b0b0b0;
 }
 
 .theme-daylight .punch-theme {
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #f4dcde 0%, #eacace 45%, #dfb7be) !important;
+    background-image: url("punch_faceplate");
+    background-size: 100% 100%;
 }
 .theme-daylight .punch-theme .module-name {
-    color: #a3172a !important;
+    color: #ff6b78;
+}
+.theme-daylight .punch-theme .param-label,
+.theme-daylight .punch-theme .knob-value {
+    color: #e0e0e0;
+}
+.theme-daylight .punch-theme .section-label {
+    color: #c4c4c4;
+}
+.theme-daylight .punch-theme .module-type {
+    color: #b0b0b0;
 }
 
 .theme-daylight .haas-theme {
-    border-color: #57689c !important;
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #dfe2f0 0%, #d0d3e6 45%, #c1c5dc) !important;
+    background-image: url("haas_faceplate");
+    background-size: 100% 100%;
 }
 .theme-daylight .haas-theme .module-name {
-    color: #374070 !important;
+    color: #b4c0e4;
+}
+.theme-daylight .haas-theme .param-label,
+.theme-daylight .haas-theme .knob-value {
+    color: #e0e0e0;
+}
+.theme-daylight .haas-theme .section-label {
+    color: #c4c4c4;
+}
+.theme-daylight .haas-theme .module-type {
+    color: #b0b0b0;
 }
 
 .theme-daylight .empty-theme {
@@ -2089,6 +2169,204 @@ scrollbar .thumb:hover {
 .theme-daylight .slot-empty-focused {
     background-color: transparent !important;
     background-image: linear-gradient(170deg, #f0ecd6 0%, #e6e0c6 100%) !important;
+}
+
+/* ── Rotary knobs (src/knob.rs) ────────────────────────────────────────────
+   Sprites come from scripts/render_api550_assets.py. The pointer is a separate transparent
+   sprite rotated by the widget; the face never rotates, so baked lighting stays put. */
+.knob-stack {
+    width: 60px;
+    height: 60px;
+}
+.knob-large .knob-stack {
+    width: 84px;
+    height: 84px;
+}
+.knob-face,
+.knob-pointer {
+    background-size: 100% 100%;
+}
+.knob-gain {
+    background-image: url("knob_api_gain");
+}
+.knob-freq {
+    background-image: url("knob_api_freq");
+}
+.knob-q {
+    background-image: url("knob_api_q");
+}
+.knob-brass {
+    background-image: url("knob_brass");
+}
+.knob-oxide {
+    background-image: url("knob_oxide");
+}
+.knob-crimson {
+    background-image: url("knob_crimson");
+}
+.knob-indigo {
+    background-image: url("knob_indigo");
+}
+.knob-bakelite {
+    background-image: url("knob_bakelite");
+}
+.knob-teal {
+    background-image: url("knob_teal");
+}
+.knob-chicken {
+    background-image: url("knob_chicken");
+}
+.knob-fluted {
+    background-image: url("knob_fluted");
+}
+.knob-davies {
+    background-image: url("knob_davies");
+}
+.knob-dual {
+    background-image: url("knob_dual");
+}
+.knob-hex {
+    background-image: url("knob_hex");
+}
+.knob-pointer {
+    background-image: url("knob_pointer");
+}
+.knob-pointer-chicken {
+    background-image: url("knob_ptr_chicken");
+}
+.knob-pointer-davies {
+    background-image: url("knob_ptr_davies");
+}
+.knob-pointer-dual {
+    background-image: url("knob_ptr_dual");
+}
+/* Davies is rendered with a wider camera to fit its printed scale, so its sprite box is larger. */
+.knob-stack.knob-scale-davies {
+    width: 69px;
+    height: 69px;
+}
+.knob-large .knob-stack.knob-scale-davies {
+    width: 96px;
+    height: 96px;
+}
+.knob-value {
+    font-size: 11px;
+    color: #cfd6dc;
+    text-align: center;
+}
+.param-control.knob-control,
+.param-control.knob-control:hover {
+    background-color: transparent;
+}
+
+/* ── Faders (src/fader.rs): sprites from scripts/render_controls.py, 2x ───────────── */
+.fader-track-tall,
+.fader-track-short,
+.fader-track-wide,
+.fader-track-wshort,
+.fader-cap-black,
+.fader-cap-ivory,
+.fader-cap-red,
+.fader-hcap-black,
+.fader-hcap-ivory,
+.fader-hcap-red {
+    background-size: 100% 100%;
+}
+.fader-track-tall {
+    background-image: url("fader_track_tall");
+}
+.fader-track-short {
+    background-image: url("fader_track_short");
+}
+.fader-track-wide {
+    background-image: url("fader_track_wide");
+}
+.fader-track-wshort {
+    background-image: url("fader_track_wshort");
+}
+.fader-cap-black {
+    background-image: url("fader_cap_black");
+}
+.fader-hcap-black {
+    background-image: url("fader_hcap_black");
+}
+.fader-cap-ivory {
+    background-image: url("fader_cap_ivory");
+}
+.fader-hcap-ivory {
+    background-image: url("fader_hcap_ivory");
+}
+.fader-cap-red {
+    background-image: url("fader_cap_red");
+}
+.fader-hcap-red {
+    background-image: url("fader_hcap_red");
+}
+
+/* ── Push buttons (src/choice_buttons.rs): 1176 ratio row and auto-release ────────── */
+.choice-btn {
+    background-image: url("ratio_btn_off");
+    background-size: 100% 100%;
+    height: 30px;
+    alignment: center;
+    text-align: center;
+    font-size: 12px;
+    font-weight: 700;
+    color: #aeb2b8;
+}
+.choice-btn-on {
+    background-image: url("ratio_btn_on");
+    color: #ffffff;
+}
+
+/* ButterComp2 title: its accent, set here rather than inline (see build_full_slot). */
+.buttercomp2-theme .module-name {
+    color: #ff9640;
+}
+
+/* ── ButterComp2 per-model faceplates (class follows the model param; Classic keeps copper) ── */
+.buttercomp2-theme.bc2-fet {
+    background-image: url("fet_faceplate");
+    background-size: 100% 100%;
+}
+.theme-daylight .buttercomp2-theme.bc2-fet {
+    background-image: url("fet_faceplate");
+    background-size: 100% 100%;
+}
+.buttercomp2-theme.bc2-vca {
+    background-image: url("vca_faceplate");
+    background-size: 100% 100%;
+}
+.theme-daylight .buttercomp2-theme.bc2-vca {
+    background-image: url("vca_faceplate");
+    background-size: 100% 100%;
+}
+/* Optical is a light LA-2A panel, so its lettering turns dark. */
+.buttercomp2-theme.bc2-optical {
+    background-image: url("optical_faceplate");
+    background-size: 100% 100%;
+}
+.buttercomp2-theme.bc2-optical .module-name,
+.theme-daylight .buttercomp2-theme.bc2-optical .module-name {
+    color: #7a3408;
+}
+.buttercomp2-theme.bc2-optical .module-type,
+.theme-daylight .buttercomp2-theme.bc2-optical .module-type {
+    color: #34322e;
+}
+.buttercomp2-theme.bc2-optical .param-label,
+.buttercomp2-theme.bc2-optical .knob-value,
+.theme-daylight .buttercomp2-theme.bc2-optical .param-label,
+.theme-daylight .buttercomp2-theme.bc2-optical .knob-value {
+    color: #1c1b19;
+}
+.buttercomp2-theme.bc2-optical .section-label,
+.theme-daylight .buttercomp2-theme.bc2-optical .section-label {
+    color: #34322e;
+}
+.theme-daylight .buttercomp2-theme.bc2-optical {
+    background-image: url("optical_faceplate");
+    background-size: 100% 100%;
 }
 
 /* Zoom: content-only scaling. vizia-plug does not support runtime host-window

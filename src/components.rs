@@ -197,6 +197,179 @@ pub fn create_param_slider<'c, 'p, P, F>(
     );
 }
 
+/// Shared body of [`create_knob`] and [`create_big_knob`].
+/// Same tooltip and `.param-control` conventions as the slider helpers.
+fn create_knob_impl<'c, 'p, P, F>(
+    cx: &'c mut Context,
+    label: &'static str,
+    tooltip_id: &'static str,
+    kind: crate::knob::KnobKind,
+    large: bool,
+    params: &'p Arc<BusChannelStripParams>,
+    param_map: F,
+) where
+    'p: 'c,
+    P: Param + 'static,
+    F: 'static + Clone + Copy + Send + Sync + Fn(&Arc<BusChannelStripParams>) -> &P,
+{
+    attach_tooltip(
+        VStack::new(cx, |cx| {
+            Label::new(cx, label)
+                .class("param-label")
+                .height(Pixels(PARAM_LABEL_H))
+                .width(Stretch(1.0));
+
+            crate::knob::ParamKnob::new(cx, param_map(params), kind)
+                .width(Stretch(1.0))
+                .height(Auto)
+                .alignment(Alignment::TopCenter);
+        })
+        .class("param-control")
+        .class("knob-control")
+        .toggle_class("knob-large", large)
+        .width(Stretch(1.0))
+        .height(Auto)
+        .top(Pixels(0.0))
+        .bottom(Pixels(0.0)),
+        tooltip_id,
+    );
+}
+
+/// Rotary knob with a title above and a value read-out below (Phase 5 hardware look).
+pub fn create_knob<'c, 'p, P, F>(
+    cx: &'c mut Context,
+    label: &'static str,
+    tooltip_id: &'static str,
+    kind: crate::knob::KnobKind,
+    params: &'p Arc<BusChannelStripParams>,
+    param_map: F,
+) where
+    'p: 'c,
+    P: Param + 'static,
+    F: 'static + Clone + Copy + Send + Sync + Fn(&Arc<BusChannelStripParams>) -> &P,
+{
+    create_knob_impl(cx, label, tooltip_id, kind, false, params, param_map);
+}
+
+/// Same as [`create_knob`] but drawn larger, for the primary controls of a module.
+pub fn create_big_knob<'c, 'p, P, F>(
+    cx: &'c mut Context,
+    label: &'static str,
+    tooltip_id: &'static str,
+    kind: crate::knob::KnobKind,
+    params: &'p Arc<BusChannelStripParams>,
+    param_map: F,
+) where
+    'p: 'c,
+    P: Param + 'static,
+    F: 'static + Clone + Copy + Send + Sync + Fn(&Arc<BusChannelStripParams>) -> &P,
+{
+    create_knob_impl(cx, label, tooltip_id, kind, true, params, param_map);
+}
+
+/// Fader with a title above and a value read-out below (Phase 5 hardware look).
+pub fn create_fader<'c, 'p, P, F>(
+    cx: &'c mut Context,
+    label: &'static str,
+    tooltip_id: &'static str,
+    shape: crate::fader::FaderShape,
+    cap: crate::fader::FaderCap,
+    params: &'p Arc<BusChannelStripParams>,
+    param_map: F,
+) where
+    'p: 'c,
+    P: Param + 'static,
+    F: 'static + Clone + Copy + Send + Sync + Fn(&Arc<BusChannelStripParams>) -> &P,
+{
+    attach_tooltip(
+        VStack::new(cx, |cx| {
+            Label::new(cx, label)
+                .class("param-label")
+                .height(Pixels(PARAM_LABEL_H))
+                .width(Stretch(1.0));
+            crate::fader::ParamFader::new(cx, param_map(params), shape, cap)
+                .width(Stretch(1.0))
+                .height(Auto)
+                .alignment(Alignment::TopCenter);
+        })
+        .class("param-control")
+        .class("knob-control")
+        .width(Stretch(1.0))
+        .height(Auto)
+        .top(Pixels(0.0))
+        .bottom(Pixels(0.0)),
+        tooltip_id,
+    );
+}
+
+/// Title above a row of push buttons bound to an enum parameter (Phase 5 hardware look).
+pub fn create_choice_buttons<'c, 'p, P, F>(
+    cx: &'c mut Context,
+    label: &'static str,
+    tooltip_id: &'static str,
+    labels: &'static [&'static str],
+    params: &'p Arc<BusChannelStripParams>,
+    param_map: F,
+) where
+    'p: 'c,
+    P: Param + 'static,
+    F: 'static + Clone + Copy + Send + Sync + Fn(&Arc<BusChannelStripParams>) -> &P,
+{
+    attach_tooltip(
+        VStack::new(cx, |cx| {
+            Label::new(cx, label)
+                .class("param-label")
+                .height(Pixels(PARAM_LABEL_H))
+                .width(Stretch(1.0));
+            crate::choice_buttons::ParamChoiceButtons::new(cx, param_map(params), labels)
+                .width(Stretch(1.0))
+                .height(Auto);
+        })
+        .class("param-control")
+        .class("knob-control")
+        .width(Stretch(1.0))
+        .height(Auto)
+        .top(Pixels(0.0))
+        .bottom(Pixels(0.0)),
+        tooltip_id,
+    );
+}
+
+/// Title above a single push button bound to a bool parameter (Phase 5 hardware look).
+pub fn create_toggle_button<'c, 'p, P, F>(
+    cx: &'c mut Context,
+    label: &'static str,
+    tooltip_id: &'static str,
+    button_text: &'static str,
+    params: &'p Arc<BusChannelStripParams>,
+    param_map: F,
+) where
+    'p: 'c,
+    P: Param + 'static,
+    F: 'static + Clone + Copy + Send + Sync + Fn(&Arc<BusChannelStripParams>) -> &P,
+{
+    attach_tooltip(
+        VStack::new(cx, |cx| {
+            Label::new(cx, label)
+                .class("param-label")
+                .height(Pixels(PARAM_LABEL_H))
+                .width(Stretch(1.0));
+            crate::choice_buttons::ParamToggleButton::new(cx, param_map(params), button_text)
+                .width(Pixels(48.0))
+                .height(Pixels(30.0))
+                .alignment(Alignment::Center);
+        })
+        .class("param-control")
+        .class("knob-control")
+        .alignment(Alignment::TopCenter)
+        .width(Stretch(1.0))
+        .height(Auto)
+        .top(Pixels(0.0))
+        .bottom(Pixels(0.0)),
+        tooltip_id,
+    );
+}
+
 /// Hardware-LED-style bypass button. Visual convention is inverted from the
 /// underlying BoolParam: when the module is ACTIVE (bypass=false) the button
 /// is lit green; when BYPASSED (bypass=true, i.e. ParamButton :checked) it
@@ -268,39 +441,6 @@ pub fn create_solo_button<'c, 'p, F>(
     );
 }
 
-/// Inline labeled toggle button for BoolParam controls inside a module's control surface.
-/// Renders a label above a full-width button, matching the slider layout so heights
-/// stay consistent when mixed with param sliders in the same row.
-pub fn create_bool_button<'c, 'p, F>(
-    cx: &'c mut Context,
-    label: &'static str,
-    tooltip_id: &'static str,
-    params: &'p Arc<BusChannelStripParams>,
-    param_map: F,
-) where
-    'p: 'c,
-    F: 'static + Clone + Copy + Fn(&Arc<BusChannelStripParams>) -> &BoolParam,
-{
-    attach_tooltip(
-        VStack::new(cx, |cx| {
-            Label::new(cx, label)
-                .class("param-label")
-                .height(Pixels(PARAM_LABEL_H))
-                .width(Stretch(1.0));
-            ParamButton::new(cx, param_map(params))
-                .class("bool-button")
-                .height(Pixels(20.0))
-                .width(Stretch(1.0));
-        })
-        .class("param-control")
-        .width(Stretch(1.0))
-        .height(Auto)
-        .top(Pixels(0.0))
-        .bottom(Pixels(0.0)),
-        tooltip_id,
-    );
-}
-
 /// Toggle sized to sit beside `dyneq_slider!` rows in a DynEQ band column: a
 /// 13 px spacer where the sliders' label row is, then a 16 px button that
 /// carries `label` itself.
@@ -362,90 +502,3 @@ pub fn create_expand_button<'c, 'p, F>(
 }
 
 // Specialized components for common parameter types
-
-pub fn create_frequency_slider<'c, 'p, F>(
-    cx: &'c mut Context,
-    label: &'static str,
-    tooltip_id: &'static str,
-    params: &'p Arc<BusChannelStripParams>,
-    param_map: F,
-) where
-    'p: 'c,
-    F: 'static + Clone + Copy + Send + Sync + Fn(&Arc<BusChannelStripParams>) -> &FloatParam,
-{
-    attach_tooltip(
-        VStack::new(cx, |cx| {
-            Label::new(cx, label)
-                .class("param-label")
-                .height(Pixels(PARAM_LABEL_H))
-                .width(Stretch(1.0));
-
-            param_slider_with_tooltip(cx, params, param_map).class("frequency-slider");
-        })
-        .class("param-control")
-        .class("frequency-control")
-        .width(Stretch(1.0))
-        .height(Auto)
-        .top(Pixels(0.0))
-        .bottom(Pixels(0.0)),
-        tooltip_id,
-    );
-}
-
-pub fn create_gain_slider<'c, 'p, F>(
-    cx: &'c mut Context,
-    label: &'static str,
-    tooltip_id: &'static str,
-    params: &'p Arc<BusChannelStripParams>,
-    param_map: F,
-) where
-    'p: 'c,
-    F: 'static + Clone + Copy + Send + Sync + Fn(&Arc<BusChannelStripParams>) -> &FloatParam,
-{
-    attach_tooltip(
-        VStack::new(cx, |cx| {
-            Label::new(cx, label)
-                .class("param-label")
-                .height(Pixels(PARAM_LABEL_H))
-                .width(Stretch(1.0));
-
-            param_slider_with_tooltip(cx, params, param_map).class("gain-slider");
-        })
-        .class("param-control")
-        .class("gain-control")
-        .width(Stretch(1.0))
-        .height(Auto)
-        .top(Pixels(0.0))
-        .bottom(Pixels(0.0)),
-        tooltip_id,
-    );
-}
-
-pub fn create_ratio_slider<'c, 'p, F>(
-    cx: &'c mut Context,
-    label: &'static str,
-    tooltip_id: &'static str,
-    params: &'p Arc<BusChannelStripParams>,
-    param_map: F,
-) where
-    'p: 'c,
-    F: 'static + Clone + Copy + Send + Sync + Fn(&Arc<BusChannelStripParams>) -> &FloatParam,
-{
-    attach_tooltip(
-        VStack::new(cx, |cx| {
-            Label::new(cx, label)
-                .class("param-label")
-                .height(Pixels(PARAM_LABEL_H))
-                .width(Stretch(1.0));
-
-            param_slider_with_tooltip(cx, params, param_map).class("ratio-slider");
-        })
-        .class("param-control")
-        .class("ratio-control")
-        .width(Stretch(1.0))
-        .height(Auto)
-        .top(Pixels(0.0))
-        .bottom(Pixels(0.0)),
-        tooltip_id,
-    );
-}
