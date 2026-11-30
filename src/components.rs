@@ -197,6 +197,42 @@ pub fn create_param_slider<'c, 'p, P, F>(
     );
 }
 
+/// Rotary knob with a title above and a value read-out below (Phase 5 hardware look).
+/// Same tooltip and `.param-control` conventions as the slider helpers.
+pub fn create_knob<'c, 'p, P, F>(
+    cx: &'c mut Context,
+    label: &'static str,
+    tooltip_id: &'static str,
+    kind: crate::knob::KnobKind,
+    params: &'p Arc<BusChannelStripParams>,
+    param_map: F,
+) where
+    'p: 'c,
+    P: Param + 'static,
+    F: 'static + Clone + Copy + Send + Sync + Fn(&Arc<BusChannelStripParams>) -> &P,
+{
+    attach_tooltip(
+        VStack::new(cx, |cx| {
+            Label::new(cx, label)
+                .class("param-label")
+                .height(Pixels(PARAM_LABEL_H))
+                .width(Stretch(1.0));
+
+            crate::knob::ParamKnob::new(cx, param_map(params), kind)
+                .width(Stretch(1.0))
+                .height(Auto)
+                .alignment(Alignment::TopCenter);
+        })
+        .class("param-control")
+        .class("knob-control")
+        .width(Stretch(1.0))
+        .height(Auto)
+        .top(Pixels(0.0))
+        .bottom(Pixels(0.0)),
+        tooltip_id,
+    );
+}
+
 /// Hardware-LED-style bypass button. Visual convention is inverted from the
 /// underlying BoolParam: when the module is ACTIVE (bypass=false) the button
 /// is lit green; when BYPASSED (bypass=true, i.e. ParamButton :checked) it

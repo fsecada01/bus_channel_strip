@@ -34,6 +34,26 @@ pub const IMAGES: &[UiImage] = &[
         key: "brand_plate_active",
         bytes: include_bytes!("../assets/ui/brand_plate_active.png"),
     },
+    UiImage {
+        key: "knob_api_gain",
+        bytes: include_bytes!("../assets/ui/knob_api_gain.png"),
+    },
+    UiImage {
+        key: "knob_api_freq",
+        bytes: include_bytes!("../assets/ui/knob_api_freq.png"),
+    },
+    UiImage {
+        key: "knob_api_q",
+        bytes: include_bytes!("../assets/ui/knob_api_q.png"),
+    },
+    UiImage {
+        key: "knob_pointer",
+        bytes: include_bytes!("../assets/ui/knob_pointer.png"),
+    },
+    UiImage {
+        key: "api550_faceplate",
+        bytes: include_bytes!("../assets/ui/api550_faceplate.png"),
+    },
 ];
 
 /// Register every embedded image with vizia. Call once while building the editor, before the
@@ -66,9 +86,17 @@ mod tests {
     /// show up as a stretched plate, so pin it here.
     const PLATE_SIZE: (u32, u32) = (768, 150);
 
+    /// Knob sprites render at 192x192 so a ~60 css px knob stays sharp at the 200% zoom step.
+    const KNOB_SIZE: (u32, u32) = (192, 192);
+
+    /// The 550 faceplate is stretched over the whole module card.
+    const FACEPLATE_SIZE: (u32, u32) = (512, 1024);
+
     fn expected_size(key: &str) -> (u32, u32) {
         match key {
             "brand_plate" | "brand_plate_hover" | "brand_plate_active" => PLATE_SIZE,
+            "knob_api_gain" | "knob_api_freq" | "knob_api_q" | "knob_pointer" => KNOB_SIZE,
+            "api550_faceplate" => FACEPLATE_SIZE,
             other => panic!("add an expected pixel size for `{other}` to this test"),
         }
     }

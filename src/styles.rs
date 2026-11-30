@@ -235,8 +235,8 @@ pub const COMPONENT_STYLES: &str = r#"
 
 .api5500-theme {
     border: 3px solid #40a0d0 !important;
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #263945 0%, #1e2d38 45%, #182530) !important;
+    background-image: url("api550_faceplate");
+    background-size: 100% 100%;
 }
 .api5500-theme .module-title {
     color: #7fc8e8;
@@ -1974,12 +1974,30 @@ scrollbar .thumb:hover {
    kept at the same accent hue (darkened where needed for contrast against
    the light rail), title text switched from a light tint to a dark one. */
 
+/* The 550 is a dark anodized faceplate in both themes (hardware does not relight with
+   the room), so Daylight keeps the same background and restores light lettering. */
 .theme-daylight .api5500-theme {
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #dceaf2 0%, #cfe1ec 45%, #c2d7e6) !important;
+    background-image: url("api550_faceplate");
+    background-size: 100% 100%;
 }
 .theme-daylight .api5500-theme .module-name {
-    color: #0b6690 !important;
+    color: #7fc8e8 !important;
+}
+.theme-daylight .api5500-theme .param-label,
+.theme-daylight .api5500-theme .knob-value {
+    color: #e0e0e0;
+}
+.theme-daylight .api5500-theme .section-label {
+    color: #b8c4cc;
+}
+.theme-daylight .api5500-theme .module-type {
+    color: #aab6be;
+}
+.theme-daylight .api5500-theme .frequency-control .param-label {
+    color: #40a0d0;
+}
+.theme-daylight .api5500-theme .gain-control .param-label {
+    color: #ff9640;
 }
 
 .theme-daylight .buttercomp2-theme {
@@ -2100,6 +2118,39 @@ scrollbar .thumb:hover {
 .theme-daylight .slot-empty-focused {
     background-color: transparent !important;
     background-image: linear-gradient(170deg, #f0ecd6 0%, #e6e0c6 100%) !important;
+}
+
+/* ── Rotary knobs (src/knob.rs) ────────────────────────────────────────────
+   Sprites come from scripts/render_api550_assets.py. The pointer is a separate transparent
+   sprite rotated by the widget; the face never rotates, so baked lighting stays put. */
+.knob-stack {
+    width: 60px;
+    height: 60px;
+}
+.knob-face,
+.knob-pointer {
+    background-size: 100% 100%;
+}
+.knob-gain {
+    background-image: url("knob_api_gain");
+}
+.knob-freq {
+    background-image: url("knob_api_freq");
+}
+.knob-q {
+    background-image: url("knob_api_q");
+}
+.knob-pointer {
+    background-image: url("knob_pointer");
+}
+.knob-value {
+    font-size: 11px;
+    color: #cfd6dc;
+    text-align: center;
+}
+.param-control.knob-control,
+.param-control.knob-control:hover {
+    background-color: transparent;
 }
 
 /* Zoom: content-only scaling. vizia-plug does not support runtime host-window

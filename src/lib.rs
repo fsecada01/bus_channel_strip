@@ -93,6 +93,8 @@ mod editor;
 #[cfg(feature = "gui")]
 mod icons;
 #[cfg(feature = "gui")]
+mod knob;
+#[cfg(feature = "gui")]
 mod styles;
 #[cfg(feature = "gui")]
 mod ui_assets;

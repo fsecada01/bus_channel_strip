@@ -2433,34 +2433,32 @@ fn build_empty_slot(cx: &mut Context, slot_idx: usize) {
 }
 
 fn build_api5500_controls(cx: &mut Context) {
+    use crate::knob::KnobKind;
     VStack::new(cx, |cx| {
         // ── Inline spectrum strip (issue #22) ────────────────────────────────
         Api5500ResponseStrip::new(cx, cx.data::<Data>().params.clone())
             .height(Pixels(32.0))
             .width(Stretch(1.0));
 
-        // ── Shelf bands: LF and HF side-by-side ──────────────────────────────
+        // ── Shelf bands: LF and HF side-by-side, FREQ + GAIN knobs each ──────
         HStack::new(cx, |cx| {
-            // Left: LF low shelf
             VStack::new(cx, |cx| {
                 Label::new(cx, "LF SHELF")
                     .class("section-label")
                     .height(Pixels(16.0))
                     .width(Stretch(1.0));
-                components::create_frequency_slider(
-                    cx,
-                    "FREQ",
-                    "lf_freq",
-                    &cx.data::<Data>().params.clone(),
-                    |p| &p.api5500.lf_freq,
-                );
-                components::create_gain_slider(
-                    cx,
-                    "GAIN",
-                    "lf_gain",
-                    &cx.data::<Data>().params.clone(),
-                    |p| &p.api5500.lf_gain,
-                );
+                HStack::new(cx, |cx| {
+                    let params = cx.data::<Data>().params.clone();
+                    components::create_knob(cx, "FREQ", "lf_freq", KnobKind::Freq, &params, |p| {
+                        &p.api5500.lf_freq
+                    });
+                    components::create_knob(cx, "GAIN", "lf_gain", KnobKind::Gain, &params, |p| {
+                        &p.api5500.lf_gain
+                    });
+                })
+                .gap(Pixels(2.0))
+                .height(Auto)
+                .width(Stretch(1.0));
             })
             .gap(Pixels(4.0))
             .height(Auto)
@@ -2468,26 +2466,23 @@ fn build_api5500_controls(cx: &mut Context) {
             .top(Pixels(0.0))
             .bottom(Pixels(0.0));
 
-            // Right: HF high shelf
             VStack::new(cx, |cx| {
                 Label::new(cx, "HF SHELF")
                     .class("section-label")
                     .height(Pixels(16.0))
                     .width(Stretch(1.0));
-                components::create_frequency_slider(
-                    cx,
-                    "FREQ",
-                    "hf_freq",
-                    &cx.data::<Data>().params.clone(),
-                    |p| &p.api5500.hf_freq,
-                );
-                components::create_gain_slider(
-                    cx,
-                    "GAIN",
-                    "hf_gain",
-                    &cx.data::<Data>().params.clone(),
-                    |p| &p.api5500.hf_gain,
-                );
+                HStack::new(cx, |cx| {
+                    let params = cx.data::<Data>().params.clone();
+                    components::create_knob(cx, "FREQ", "hf_freq", KnobKind::Freq, &params, |p| {
+                        &p.api5500.hf_freq
+                    });
+                    components::create_knob(cx, "GAIN", "hf_gain", KnobKind::Gain, &params, |p| {
+                        &p.api5500.hf_gain
+                    });
+                })
+                .gap(Pixels(2.0))
+                .height(Auto)
+                .width(Stretch(1.0));
             })
             .gap(Pixels(4.0))
             .height(Auto)
@@ -2501,78 +2496,65 @@ fn build_api5500_controls(cx: &mut Context) {
         .top(Pixels(0.0))
         .bottom(Pixels(0.0));
 
-        // ── Parametric bands: LMF → MF → HMF (low to high) ──────────────────
-        components::module_row(cx, |cx| {
-            components::create_frequency_slider(
-                cx,
-                "LMF",
-                "lmf_freq",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.api5500.lmf_freq,
-            );
-            components::create_gain_slider(
-                cx,
-                "GAIN",
-                "lmf_gain",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.api5500.lmf_gain,
-            );
-            components::create_param_slider(
-                cx,
-                "Q",
-                "lmf_q",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.api5500.lmf_q,
-            );
-        });
-        components::module_row(cx, |cx| {
-            components::create_frequency_slider(
-                cx,
-                "MF",
-                "mf_freq",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.api5500.mf_freq,
-            );
-            components::create_gain_slider(
-                cx,
-                "GAIN",
-                "mf_gain",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.api5500.mf_gain,
-            );
-            components::create_param_slider(
-                cx,
-                "Q",
-                "mf_q",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.api5500.mf_q,
-            );
-        });
-        components::module_row(cx, |cx| {
-            components::create_frequency_slider(
-                cx,
-                "HMF",
-                "hmf_freq",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.api5500.hmf_freq,
-            );
-            components::create_gain_slider(
-                cx,
-                "GAIN",
-                "hmf_gain",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.api5500.hmf_gain,
-            );
-            components::create_param_slider(
-                cx,
-                "Q",
-                "hmf_q",
-                &cx.data::<Data>().params.clone(),
-                |p| &p.api5500.hmf_q,
-            );
-        });
+        // ── Parametric bands: LMF → MF → HMF (low to high), FREQ/GAIN/Q ──────
+        api5500_parametric_band(
+            cx,
+            "LMF",
+            ["lmf_freq", "lmf_gain", "lmf_q"],
+            |p| &p.api5500.lmf_freq,
+            |p| &p.api5500.lmf_gain,
+            |p| &p.api5500.lmf_q,
+        );
+        api5500_parametric_band(
+            cx,
+            "MF",
+            ["mf_freq", "mf_gain", "mf_q"],
+            |p| &p.api5500.mf_freq,
+            |p| &p.api5500.mf_gain,
+            |p| &p.api5500.mf_q,
+        );
+        api5500_parametric_band(
+            cx,
+            "HMF",
+            ["hmf_freq", "hmf_gain", "hmf_q"],
+            |p| &p.api5500.hmf_freq,
+            |p| &p.api5500.hmf_gain,
+            |p| &p.api5500.hmf_q,
+        );
     })
-    .gap(Pixels(6.0))
+    .gap(Pixels(10.0))
+    .height(Auto)
+    .width(Stretch(1.0))
+    .top(Pixels(0.0))
+    .bottom(Pixels(0.0));
+}
+
+/// One parametric band of the 550: a heading and three knobs (frequency, gain, Q).
+fn api5500_parametric_band(
+    cx: &mut Context,
+    title: &'static str,
+    tooltip_ids: [&'static str; 3],
+    freq: fn(&Arc<BusChannelStripParams>) -> &FloatParam,
+    gain: fn(&Arc<BusChannelStripParams>) -> &FloatParam,
+    q: fn(&Arc<BusChannelStripParams>) -> &FloatParam,
+) {
+    use crate::knob::KnobKind;
+    VStack::new(cx, |cx| {
+        Label::new(cx, title)
+            .class("section-label")
+            .height(Pixels(16.0))
+            .width(Stretch(1.0));
+        HStack::new(cx, |cx| {
+            let params = cx.data::<Data>().params.clone();
+            components::create_knob(cx, "FREQ", tooltip_ids[0], KnobKind::Freq, &params, freq);
+            components::create_knob(cx, "GAIN", tooltip_ids[1], KnobKind::Gain, &params, gain);
+            components::create_knob(cx, "Q", tooltip_ids[2], KnobKind::Q, &params, q);
+        })
+        .gap(Pixels(2.0))
+        .height(Auto)
+        .width(Stretch(1.0));
+    })
+    .gap(Pixels(4.0))
     .height(Auto)
     .width(Stretch(1.0))
     .top(Pixels(0.0))
