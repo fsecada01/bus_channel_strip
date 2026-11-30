@@ -40,6 +40,7 @@ KNOBS = {
     "knob_chrome": (0.74, 0.75, 0.77),  # ButterComp2 in 1176 FET mode
     "knob_bakelite": (0.018, 0.018, 0.020),  # ButterComp2 in LA-2A (optical) mode
     "knob_slate": (0.20, 0.27, 0.34),  # ButterComp2 in VCA mode
+    "knob_teal": (0.10, 0.36, 0.30),  # Dynamic EQ
 }
 
 # name -> lit. Push buttons for the FET ratio row (and its auto-release switch).
@@ -61,7 +62,15 @@ FACEPLATES = {
     "optical_faceplate": ((0.95, 0.93, 0.86), 0.2, 0.48, 0.5, (1.2, 40.0), 0.4),
     # VCA look: graphite panel, fine vertical brushing.
     "vca_faceplate": ((0.052, 0.056, 0.062), 0.9, 0.42, 0.8, (1.0, 46.0), 0.5),
+    # Dynamic EQ: dark teal-graphite brushed plate (card face and, wider, the back view).
+    "dyneq_faceplate": ((0.030, 0.058, 0.052), 0.9, 0.42, 0.7, (1.2, 40.0), 0.5),
     "haas_faceplate": ((0.050, 0.060, 0.125), 0.9, 0.42, 0.7, (1.2, 40.0), 0.5),
+}
+
+# name -> (finish, width, height). Wide plates for the full-width back views (stretched to fit).
+BACKPLATES = {
+    "dyneq_backplate": ((0.030, 0.058, 0.052), 0.9, 0.42, 0.7, (1.2, 40.0), 0.5, 768, 480),
+    "sheen_backplate": ((0.085, 0.052, 0.022), 0.9, 0.45, 0.7, (1.2, 40.0), 0.5, 768, 480),
 }
 
 # Tick ring: the sweep matches the runtime pointer (-135 deg .. +135 deg from straight up).
@@ -361,11 +370,13 @@ def render_pointer(out_dir, samples):
     render_to(scene, out_dir / "knob_pointer.png")
 
 
-def render_faceplate(name, finish, out_dir, samples):
+def render_faceplate(name, finish, out_dir, samples, w=None, h=None):
+    w = w or FACE_W
+    h = h or FACE_H
     base, metallic, roughness, aniso, (bx, by), bump_strength, *extra = finish
     bump_distance = extra[0] if extra else 0.01
     scene = reset_scene()
-    configure_render(scene, samples, FACE_W, FACE_H, False)
+    configure_render(scene, samples, w, h, False)
     mat, nt, out = new_material("panel")
     texco = nt.nodes.new("ShaderNodeTexCoord")
     mapping = nt.nodes.new("ShaderNodeMapping")
@@ -390,7 +401,7 @@ def render_faceplate(name, finish, out_dir, samples):
 
     bpy.ops.mesh.primitive_plane_add(size=1.0)
     plate = bpy.context.active_object
-    plate.scale = (FACE_W / 100.0, FACE_H / 100.0, 1.0)
+    plate.scale = (w / 100.0, h / 100.0, 1.0)
     bpy.ops.object.transform_apply(scale=True)
     plate.data.uv_layers.new(name="UVMap")
     plate.data.materials.append(mat)
@@ -399,7 +410,7 @@ def render_faceplate(name, finish, out_dir, samples):
     cam_data.lens = 50.0
     cam_data.sensor_fit = "HORIZONTAL"
     cam_data.sensor_width = 36.0
-    dist = (FACE_W / 100.0) * cam_data.lens / cam_data.sensor_width
+    dist = (w / 100.0) * cam_data.lens / cam_data.sensor_width
     cam = bpy.data.objects.new("cam", cam_data)
     cam.location = (0.0, 0.0, dist)
     scene.collection.objects.link(cam)
@@ -442,6 +453,9 @@ def main():
     for name, finish in FACEPLATES.items():
         if want("faceplate", name):
             render_faceplate(name, finish, out_dir, samples)
+    for name, (*finish, bw, bh) in BACKPLATES.items():
+        if want("backplate", name):
+            render_faceplate(name, tuple(finish), out_dir, samples, bw, bh)
 
 
 if __name__ == "__main__":

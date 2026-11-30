@@ -47,6 +47,8 @@ pub enum KnobKind {
     Bakelite,
     /// ButterComp2 in VCA mode.
     Slate,
+    /// Dynamic EQ.
+    Teal,
 }
 
 impl KnobKind {
@@ -62,6 +64,7 @@ impl KnobKind {
             KnobKind::Chrome => "knob-chrome",
             KnobKind::Bakelite => "knob-bakelite",
             KnobKind::Slate => "knob-slate",
+            KnobKind::Teal => "knob-teal",
         }
     }
 }
@@ -272,6 +275,7 @@ mod tests {
             KnobKind::Chrome,
             KnobKind::Bakelite,
             KnobKind::Slate,
+            KnobKind::Teal,
         ];
         for (i, a) in kinds.iter().enumerate() {
             for b in &kinds[i + 1..] {

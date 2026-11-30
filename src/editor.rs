@@ -4236,32 +4236,43 @@ macro_rules! dyneq_band_col {
                 });
             }
 
-            // Tier 1 — always visible: MODE, FREQ, THRESH, GAIN
+            // Tier 1 — always visible: MODE, then FREQ / THRESH / GAIN knobs
             dyneq_slider!(cx, "MODE", "dyneq_band1_mode", |p| &p.dynamic_eq.$mode);
-            dyneq_slider!(cx, "FREQ", "dyneq_band1_freq", |p| &p.dynamic_eq.$freq);
-            VStack::new(cx, |cx| {
-                Label::new(cx, "THRESH")
-                    .class("dyneq-param-label")
-                    .height(Pixels(13.0))
-                    .width(Stretch(1.0));
+            components::module_row(cx, |cx| {
                 let params = cx.data::<Data>().params.clone();
-                components::attach_tooltip(
-                    components::param_slider_with_tooltip(cx, &params, |p| &p.dynamic_eq.$thresh)
-                        .height(Pixels(16.0)),
-                    "dyneq_band1_threshold",
+                components::create_knob(
+                    cx,
+                    "FREQ",
+                    "dyneq_band1_freq",
+                    crate::knob::KnobKind::Teal,
+                    &params,
+                    |p| &p.dynamic_eq.$freq,
                 );
-                DynEqTriggerBar::new(cx, $gr_data.clone(), params.clone(), $band_idx)
+                components::create_knob(
+                    cx,
+                    "THRESH",
+                    "dyneq_band1_threshold",
+                    crate::knob::KnobKind::Teal,
+                    &params,
+                    |p| &p.dynamic_eq.$thresh,
+                );
+                components::create_knob(
+                    cx,
+                    "GAIN",
+                    "dyneq_band1_gain",
+                    crate::knob::KnobKind::Teal,
+                    &params,
+                    |p| &p.dynamic_eq.$gain,
+                );
+            });
+            {
+                let params = cx.data::<Data>().params.clone();
+                DynEqTriggerBar::new(cx, $gr_data.clone(), params, $band_idx)
                     .height(Pixels(3.0))
                     .width(Stretch(1.0))
                     .top(Pixels(2.0))
                     .bottom(Pixels(0.0));
-            })
-            .class("param-control")
-            .width(Stretch(1.0))
-            .height(Auto)
-            .top(Pixels(0.0))
-            .bottom(Pixels(0.0));
-            dyneq_slider!(cx, "GAIN", "dyneq_band1_gain", |p| &p.dynamic_eq.$gain);
+            }
 
             // Tier 2 — conditionally built when band is expanded.
             // Uses Binding::new rather than .display() because .display(lens.map(...))
@@ -4280,42 +4291,79 @@ macro_rules! dyneq_band_col {
                 Binding::new(cx, dyneq_expand_gen_signal, move |cx| {
                     if expand_arc_tier2[$band_idx].load(Ordering::Relaxed) {
                         VStack::new(cx, |cx| {
-                            dyneq_slider!(cx, "RATIO", "dyneq_band1_ratio", |p| &p
-                                .dynamic_eq
-                                .$ratio);
-                            dyneq_slider!(cx, "Q", "dyneq_band1_q", |p| &p.dynamic_eq.$q);
-                            dyneq_slider!(cx, "ATK ms", "dyneq_band1_attack", |p| &p
-                                .dynamic_eq
-                                .$atk);
-                            dyneq_slider!(cx, "REL ms", "dyneq_band1_release", |p| &p
-                                .dynamic_eq
-                                .$rel);
-                            dyneq_slider!(cx, "RANGE dB", "dyneq_band1_range", |p| &p
-                                .dynamic_eq
-                                .$range);
-                            HStack::new(cx, |cx| {
+                            components::module_row(cx, |cx| {
+                                let params = cx.data::<Data>().params.clone();
+                                components::create_knob(
+                                    cx,
+                                    "RATIO",
+                                    "dyneq_band1_ratio",
+                                    crate::knob::KnobKind::Teal,
+                                    &params,
+                                    |p| &p.dynamic_eq.$ratio,
+                                );
+                                components::create_knob(
+                                    cx,
+                                    "Q",
+                                    "dyneq_band1_q",
+                                    crate::knob::KnobKind::Teal,
+                                    &params,
+                                    |p| &p.dynamic_eq.$q,
+                                );
+                                components::create_knob(
+                                    cx,
+                                    "RANGE",
+                                    "dyneq_band1_range",
+                                    crate::knob::KnobKind::Teal,
+                                    &params,
+                                    |p| &p.dynamic_eq.$range,
+                                );
+                            });
+                            components::module_row(cx, |cx| {
+                                let params = cx.data::<Data>().params.clone();
+                                components::create_knob(
+                                    cx,
+                                    "ATTACK",
+                                    "dyneq_band1_attack",
+                                    crate::knob::KnobKind::Teal,
+                                    &params,
+                                    |p| &p.dynamic_eq.$atk,
+                                );
+                                components::create_knob(
+                                    cx,
+                                    "RELEASE",
+                                    "dyneq_band1_release",
+                                    crate::knob::KnobKind::Teal,
+                                    &params,
+                                    |p| &p.dynamic_eq.$rel,
+                                );
                                 VStack::new(cx, |cx| {
-                                    let params = cx.data::<Data>().params.clone();
-                                    components::create_dyneq_bool_button(
+                                    components::create_knob(
                                         cx,
-                                        "LINK",
-                                        "dyneq_band1_detector_link",
+                                        "DET FREQ",
+                                        "dyneq_band1_detector_freq",
+                                        crate::knob::KnobKind::Teal,
                                         &params,
-                                        |p| &p.dynamic_eq.$link,
+                                        |p| &p.dynamic_eq.$det_freq,
                                     );
                                 })
-                                .width(Pixels(44.0))
+                                .width(Stretch(1.0))
                                 .height(Auto)
                                 .top(Pixels(0.0))
-                                .bottom(Pixels(0.0));
-                                dyneq_slider!(cx, "DET FREQ", "dyneq_band1_detector_freq", |p| &p
-                                    .dynamic_eq
-                                    .$det_freq)
+                                .bottom(Pixels(0.0))
                                 .toggle_class("dyneq-dimmed", linked.map(|l| *l));
+                            });
+                            VStack::new(cx, |cx| {
+                                let params = cx.data::<Data>().params.clone();
+                                components::create_dyneq_bool_button(
+                                    cx,
+                                    "LINK",
+                                    "dyneq_band1_detector_link",
+                                    &params,
+                                    |p| &p.dynamic_eq.$link,
+                                );
                             })
-                            .width(Stretch(1.0))
+                            .width(Pixels(44.0))
                             .height(Auto)
-                            .gap(Pixels(6.0))
                             .top(Pixels(0.0))
                             .bottom(Pixels(0.0));
                         })
@@ -4855,11 +4903,13 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
         let params = cx.data::<Data>().params.clone();
         match name {
             "BODY" => {
-                components::attach_tooltip(
-                    components::param_slider_with_tooltip(cx, &params, |p| &p.sheen.sheen_body_db)
-                        .class("sheen-slider")
-                        .height(Pixels(22.0)),
+                components::create_big_knob(
+                    cx,
+                    "GAIN",
                     "sheen_body_db",
+                    crate::knob::KnobKind::Brass,
+                    &params,
+                    |p| &p.sheen.sheen_body_db,
                 );
                 components::attach_tooltip(
                     ParamButton::new(cx, &params.sheen.sheen_body_bypass)
@@ -4870,13 +4920,13 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
                 );
             }
             "PRESENCE" => {
-                components::attach_tooltip(
-                    components::param_slider_with_tooltip(cx, &params, |p| {
-                        &p.sheen.sheen_presence_db
-                    })
-                    .class("sheen-slider")
-                    .height(Pixels(22.0)),
+                components::create_big_knob(
+                    cx,
+                    "GAIN",
                     "sheen_presence_db",
+                    crate::knob::KnobKind::Brass,
+                    &params,
+                    |p| &p.sheen.sheen_presence_db,
                 );
                 components::attach_tooltip(
                     ParamButton::new(cx, &params.sheen.sheen_presence_bypass)
@@ -4887,11 +4937,13 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
                 );
             }
             "AIR" => {
-                components::attach_tooltip(
-                    components::param_slider_with_tooltip(cx, &params, |p| &p.sheen.sheen_air_db)
-                        .class("sheen-slider")
-                        .height(Pixels(22.0)),
+                components::create_big_knob(
+                    cx,
+                    "GAIN",
                     "sheen_air_db",
+                    crate::knob::KnobKind::Brass,
+                    &params,
+                    |p| &p.sheen.sheen_air_db,
                 );
                 components::attach_tooltip(
                     ParamButton::new(cx, &params.sheen.sheen_air_bypass)
@@ -4902,11 +4954,13 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
                 );
             }
             "WARMTH" => {
-                components::attach_tooltip(
-                    components::param_slider_with_tooltip(cx, &params, |p| &p.sheen.sheen_warmth)
-                        .class("sheen-slider")
-                        .height(Pixels(22.0)),
+                components::create_big_knob(
+                    cx,
+                    "AMOUNT",
                     "sheen_warmth",
+                    crate::knob::KnobKind::Brass,
+                    &params,
+                    |p| &p.sheen.sheen_warmth,
                 );
                 components::attach_tooltip(
                     ParamButton::new(cx, &params.sheen.sheen_warmth_bypass)
@@ -4927,11 +4981,13 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
                 .width(Stretch(1.0));
             }
             "WIDTH" => {
-                components::attach_tooltip(
-                    components::param_slider_with_tooltip(cx, &params, |p| &p.sheen.sheen_width)
-                        .class("sheen-slider")
-                        .height(Pixels(22.0)),
+                components::create_big_knob(
+                    cx,
+                    "AMOUNT",
                     "sheen_width",
+                    crate::knob::KnobKind::Brass,
+                    &params,
+                    |p| &p.sheen.sheen_width,
                 );
                 components::attach_tooltip(
                     ParamButton::new(cx, &params.sheen.sheen_width_bypass)

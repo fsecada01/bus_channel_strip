@@ -262,8 +262,8 @@ pub const COMPONENT_STYLES: &str = r#"
 
 .dynamic-eq-theme {
     border: 3px solid #66cc66 !important;
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #263825 0%, #1c2a1c 45%, #162216) !important;
+    background-image: url("dyneq_faceplate");
+    background-size: 100% 100%;
 }
 .dynamic-eq-theme .module-title {
     color: #8fdf8f;
@@ -1414,8 +1414,8 @@ scrollbar .thumb:hover {
    and band columns pop against it. Darker gradient at edges for a vignette
    feel without box-shadow. */
 .dyneq-back-view {
-    background-color: transparent;
-    background-image: linear-gradient(165deg, #1e2e1e 0%, #152015 45%, #0f180f);
+    background-image: url("dyneq_backplate");
+    background-size: 100% 100%;
     border: 2px solid #66cc66;
     border-radius: 8px;
 }
@@ -1604,8 +1604,8 @@ scrollbar .thumb:hover {
    with brass border so the back view feels like the inside of a vintage
    compressor — not a different plugin altogether. */
 .sheen-back-view {
-    background-color: transparent;
-    background-image: linear-gradient(165deg, #1d1610 0%, #14100a 45%, #0d0a06);
+    background-image: url("sheen_backplate");
+    background-size: 100% 100%;
     border: 2px solid #c8a04a;
     border-radius: 8px;
 }
@@ -2037,14 +2037,17 @@ scrollbar .thumb:hover {
 }
 
 .theme-daylight .dynamic-eq-theme {
-    background-color: transparent !important;
-    background-image: linear-gradient(165deg, #dcf0dc 0%, #cce6cc 45%, #bcdcbc) !important;
+    background-image: url("dyneq_faceplate");
+    background-size: 100% 100%;
 }
 .theme-daylight .dynamic-eq-theme .module-name {
-    color: #1c6b1c !important;
+    color: #8fdf8f;
+}
+.theme-daylight .dynamic-eq-theme .module-type {
+    color: #b0b0b0;
 }
 .theme-daylight .dyneq-card-desc {
-    color: #5c6b5c;
+    color: #a8bca8;
 }
 
 .theme-daylight .transformer-theme {
@@ -2179,6 +2182,11 @@ scrollbar .thumb:hover {
     width: 84px;
     height: 84px;
 }
+/* Sheen's wide stage columns have room for much bigger knobs. */
+.sheen-stage-column .knob-large .knob-stack {
+    width: 132px;
+    height: 132px;
+}
 .knob-face,
 .knob-pointer {
     background-size: 100% 100%;
@@ -2212,6 +2220,9 @@ scrollbar .thumb:hover {
 }
 .knob-slate {
     background-image: url("knob_slate");
+}
+.knob-teal {
+    background-image: url("knob_teal");
 }
 .knob-pointer {
     background-image: url("knob_pointer");

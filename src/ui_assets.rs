@@ -122,6 +122,22 @@ pub const IMAGES: &[UiImage] = &[
         key: "vca_faceplate",
         bytes: include_bytes!("../assets/ui/vca_faceplate.png"),
     },
+    UiImage {
+        key: "knob_teal",
+        bytes: include_bytes!("../assets/ui/knob_teal.png"),
+    },
+    UiImage {
+        key: "dyneq_faceplate",
+        bytes: include_bytes!("../assets/ui/dyneq_faceplate.png"),
+    },
+    UiImage {
+        key: "dyneq_backplate",
+        bytes: include_bytes!("../assets/ui/dyneq_backplate.png"),
+    },
+    UiImage {
+        key: "sheen_backplate",
+        bytes: include_bytes!("../assets/ui/sheen_backplate.png"),
+    },
 ];
 
 /// Register every embedded image with vizia. Call once while building the editor, before the
@@ -163,12 +179,16 @@ mod tests {
     /// Every module faceplate is stretched over the whole module card.
     const FACEPLATE_SIZE: (u32, u32) = (512, 1024);
 
+    /// The full-width back views (Dynamic EQ, Sheen) stretch a wide plate over the whole view.
+    const BACKPLATE_SIZE: (u32, u32) = (768, 480);
+
     fn expected_size(key: &str) -> (u32, u32) {
         match key {
             "brand_plate" | "brand_plate_hover" | "brand_plate_active" => PLATE_SIZE,
             k if k.starts_with("ratio_btn_") => BUTTON_SIZE,
             k if k.starts_with("knob_") => KNOB_SIZE,
             k if k.ends_with("_faceplate") => FACEPLATE_SIZE,
+            k if k.ends_with("_backplate") => BACKPLATE_SIZE,
             other => panic!("add an expected pixel size for `{other}` to this test"),
         }
     }
