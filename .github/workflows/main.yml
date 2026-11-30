@@ -77,6 +77,16 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
+      # Skia is built from source on Windows (no prebuilt binaries for this target) and its
+      # dependency checkouts exceed MAX_PATH under target/; without this git fails with
+      # 'unable to create file ...: Filename too long' and ninja aborts.
+      - name: Enable git long paths (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          git config --system core.longpaths true
+          git config --global core.longpaths true
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@nightly
         with:
@@ -286,7 +296,11 @@ jobs:
         if: matrix.target == 'x86_64-pc-windows-msvc' || matrix.os == 'macos-14'
         id: version
         shell: bash
-        run: echo "version=$(grep -m 1 'version' Cargo.toml | cut -d '"' -f 2)" >> "$GITHUB_OUTPUT"
+        run: |
+          version=$(grep -m 1 'version' Cargo.toml | cut -d '"' -f 2)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # WiX ProductVersion must be numeric (X.Y.Z), so drop any pre-release suffix
+          echo "numeric_version=${version%%-*}" >> "$GITHUB_OUTPUT"
 
       # Windows MSI installer (issue #26). WiX is pinned to v5 — v7 requires
       # accepting the Open Source Maintenance Fee EULA, which this workflow
@@ -301,7 +315,7 @@ jobs:
         run: |
           wix build installer/windows/main.wxs \
             -d BundleDir="${{ github.workspace }}\target\bundled" \
-            -d ProductVersion="${{ steps.version.outputs.version }}" \
+            -d ProductVersion="${{ steps.version.outputs.numeric_version }}" \
             -arch x64 \
             -o target/bundled/Bus-Channel-Strip-windows.msi
           wix msi validate target/bundled/Bus-Channel-Strip-windows.msi
@@ -371,7 +385,12 @@ jobs:
             echo "TITLE=Bus Channel Strip v${VERSION}" >> $GITHUB_OUTPUT
           elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
-            echo "PRERELEASE=false" >> $GITHUB_OUTPUT
+            # A hyphen after the numeric part (v1.1.0-beta.1, -alpha.2, -rc.1) marks a pre-release
+            if [[ "$TAG" == *-* ]]; then
+              echo "PRERELEASE=true" >> $GITHUB_OUTPUT
+            else
+              echo "PRERELEASE=false" >> $GITHUB_OUTPUT
+            fi
             echo "TAG=${TAG}" >> $GITHUB_OUTPUT
             echo "TITLE=Bus Channel Strip ${TAG}" >> $GITHUB_OUTPUT
           fi
@@ -397,9 +416,9 @@ jobs:
             --title "${{ steps.get_version.outputs.TITLE }}" \
             --notes "## Bus Channel Strip ${{ steps.get_version.outputs.TAG }}
 
-          Professional 6-module bus channel strip VST3/CLAP plugin.
+          Professional bus channel strip VST3/CLAP plugin.
 
-          **Signal chain:** API5500 EQ → ButterComp2 → Pultec EQ → Dynamic EQ → Transformer → Punch
+          **Signal chain:** API5500 EQ → ButterComp2 → Pultec EQ → Dynamic EQ → Transformer → Haas → Punch → Sheen (the first seven are reorderable slots; Sheen is pinned at the master end)
 
           ### Platform notes
           - **Windows** — full GUI
@@ -408,5 +427,6 @@ jobs:
           - **Linux** — full GUI
 
           See the [documentation](https://fsecada01.github.io/bus_channel_strip/) for installation and usage." \
+            --generate-notes \
             $PRERELEASE_FLAG \
             artifacts/*.zip artifacts/*.tar.gz artifacts/*.msi artifacts/*.pkg
