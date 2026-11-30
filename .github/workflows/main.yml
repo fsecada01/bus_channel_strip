@@ -38,6 +38,7 @@ on:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - target: x86_64-unknown-linux-gnu
@@ -46,6 +47,9 @@ jobs:
             features: api5500,buttercomp2,pultec,transformer,punch,dynamic_eq,gui
           - target: x86_64-pc-windows-msvc
             os: windows-latest
+            # Pinned: windows-latest ships VS 18 (MSVC 14.52) whose STL requires Clang 22+;
+            # the runner LLVM is 20, so Skia's source build fails with STL1000. VS 2022 is fine.
+            runner: windows-2022
             name: windows
             features: api5500,buttercomp2,pultec,transformer,punch,dynamic_eq,gui
           - target: x86_64-apple-darwin
@@ -60,7 +64,7 @@ jobs:
             name: macos-arm64
             features: api5500,buttercomp2,pultec,transformer,punch,dynamic_eq,gui
 
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.runner || matrix.os }}
     # Signing/notarization (#26) is scaffolded but has no real credentials
     # configured yet — these booleans gate every signing step below to a
     # clean no-op skip until the corresponding repo secrets are added.
