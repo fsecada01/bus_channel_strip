@@ -199,3 +199,8 @@ Rules:
 
 If you must remove a parameter, keep its `#[id]` reserved in a comment so it is never accidentally reused.
 :::
+
+## License
+
+Bus Channel Strip is licensed under GPL-3.0-or-later. By submitting a contribution you agree that it is
+licensed under the same terms.
