@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later AND MIT
+// Copyright (C) 2025-2026 Francis Secada (FFI wrapper and modifications)
+// Copyright (c) 2018 Chris Johnson (ButterComp2 algorithm from Airwindows, MIT License)
+// The upstream MIT notice is reproduced in THIRD_PARTY_NOTICES.md.
 #pragma once
 
 #ifdef __cplusplus
