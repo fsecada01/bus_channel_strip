@@ -5,17 +5,23 @@ description: Download and install Bus Channel Strip VST3/CLAP plugin on Windows,
 
 ## Download Pre-Built Binaries
 
-Go to the [latest release](https://github.com/fsecada01/bus_channel_strip/releases/latest) and download the archive for your platform.
+The current build is the **v2.0.0-beta.1** [pre-release](https://github.com/fsecada01/bus_channel_strip/releases/tag/v2.0.0-beta.1). The [latest stable release](https://github.com/fsecada01/bus_channel_strip/releases/latest) is still v1.0.0, so GitHub's "latest" link does not point at the beta.
 
-| Platform | File | GUI |
-|----------|------|-----|
-| Windows | `Bus-Channel-Strip-windows.zip` | ✓ |
-| macOS Apple Silicon | `Bus-Channel-Strip-macos-arm64.tar.gz` | ✓ |
-| macOS Intel | `Bus-Channel-Strip-macos-intel.tar.gz` | — (headless) |
-| Linux | `Bus-Channel-Strip-linux.tar.gz` | ✓ |
+| Platform | Installer | Manual archive |
+|----------|-----------|----------------|
+| Windows | `Bus-Channel-Strip-windows.msi` | `Bus-Channel-Strip-windows.zip` |
+| macOS Apple Silicon | `Bus-Channel-Strip-macos-arm64.pkg` | `Bus-Channel-Strip-macos-arm64.tar.gz` |
+| macOS Intel | `Bus-Channel-Strip-macos-intel.pkg` | `Bus-Channel-Strip-macos-intel.tar.gz` |
+| Linux | — | `Bus-Channel-Strip-linux.tar.gz` |
 
-:::note[macOS Intel]
-The Intel build does not include the vizia GUI due to a Skia cross-compilation limitation on ARM64 CI runners. Intel Mac users can use the ARM64 build via Rosetta 2, or [build from source](#build-from-source) locally to get the full GUI.
+Every build includes the GUI and both plugin formats (VST3 and CLAP). The Windows and macOS installers copy both formats into the system plugin folders listed below, so they ask for administrator rights.
+
+:::caution[The beta builds are unsigned]
+Code signing is not set up yet, so your operating system will warn you the first time.
+
+- **Windows:** SmartScreen may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
+- **macOS `.pkg`:** if Gatekeeper refuses to open it, right-click the file and choose **Open**, or go to **System Settings → Privacy & Security** and choose **Open Anyway**.
+- **macOS `.tar.gz`:** after extracting, remove the quarantine flag so your DAW can load the plugins: `xattr -dr com.apple.quarantine Bus-Channel-Strip.vst3 Bus-Channel-Strip.clap`
 :::
 
 ---
@@ -40,6 +46,8 @@ just install
 ```
 
 ### macOS
+
+The `.pkg` installer installs system-wide, to `/Library/Audio/Plug-Ins/VST3/` and `/Library/Audio/Plug-Ins/CLAP/`. For a manual install from the `.tar.gz`, use the per-user folders:
 
 **VST3:**
 ```
@@ -80,7 +88,7 @@ After installing, rescan plugins in your DAW. In Reaper: `Options → Preference
 |------------|-------|
 | **Rust nightly** | `rustup toolchain install nightly` — required by vizia-plug |
 | **LLVM/Clang 19+** | Windows only, required for Skia/bindgen |
-| **Visual Studio Build Tools 2022** | Windows only, C++ FFI compilation |
+| **Visual Studio Build Tools 2022** | Windows only, C++ FFI compilation. The newer Visual Studio 2026 toolset (MSVC 14.5x) rejects Clang older than 22 (error `STL1000`), so stay on the 2022 build tools unless you have LLVM 22+ |
 | **clang / gcc** | Linux, for C++ FFI |
 
 ### Build Commands
@@ -120,6 +128,8 @@ Output bundles land in `target/bundled/`.
 | `transformer` | Transformer module |
 | `punch` | Punch clipper + transient shaper |
 | `dynamic_eq` | 4-band Dynamic EQ with spectral analyzer |
+| `haas` | Haas stereo widener |
+| `sheen` | Sheen master-end polish stage |
 | `gui` | vizia-plug GUI (requires nightly Rust + LLVM on Windows) |
 
 All features are enabled by default except `gui`. Build without GUI for headless/CI environments:

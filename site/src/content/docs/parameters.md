@@ -52,6 +52,7 @@ Airwindows ButterComp2 compressor. Ported from C++ via `extern "C"` FFI. Control
 | Compress | `comp_compress` | 0–1 | 0 | — | Compression amount. 0 = no compression, 1 = maximum |
 | Comp Output | `comp_output` | 0–1 | 0.5 | — | Output level. 0.5 = unity gain |
 | Comp Mix | `comp_dry_wet` | 0–1 | 1 | — | Dry/wet blend. 1.0 = fully compressed |
+| Comp Adaptive Env Bypass | `comp_adaptive_env_bypass` | on/off | off | — | New in v2.0. On restores the original fixed envelope follower exactly. Off (default) lets the Classic model's release adapt to the program material. Only affects the Classic model |
 
 ---
 
@@ -71,6 +72,7 @@ Pultec EQP-1A style passive equalizer with simultaneous boost/cut and tube satur
 | HF Atten Freq | `pultec_hf_cut_freq` | 5000–20000 | 10000 | Hz | High-frequency attenuation frequency. Skewed range |
 | HF Atten | `pultec_hf_cut_gain` | 0–1 | 0 | — | High-frequency attenuation amount |
 | Tube Drive | `pultec_tube_drive` | 0–1 | 0.2 | — | Tube saturation character. 0.2 = subtle default |
+| Linear Phase | `pultec_linear_phase` | on/off | off | — | New in v2.0. Replaces the five EQ sections with a single zero-phase FIR. Adds 512 samples of latency, reported to the host, while it is on |
 
 ---
 
@@ -175,6 +177,7 @@ Vintage transformer coloration with 4 models. Adds harmonic saturation, frequenc
 | Low Response | `transformer_low_response` | -1 to +1 | 0 | — | Low-frequency transformer response shaping. 0 = flat |
 | High Response | `transformer_high_response` | -1 to +1 | 0 | — | High-frequency transformer response shaping. 0 = flat |
 | Transformer Compression | `transformer_compression` | 0–1 | 0.3 | — | Transformer core loading/compression |
+| Transformer Hysteresis Bypass | `transformer_hysteresis_bypass` | on/off | off | — | New in v2.0. Off (default) keeps the hysteresis-modeled saturation on. On restores the v1.0 saturation exactly |
 
 ---
 
