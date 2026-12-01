@@ -142,12 +142,18 @@ cargo build --features "api5500,buttercomp2,pultec,transformer,punch,dynamic_eq"
 
 ## DAW Compatibility
 
-| DAW | VST3 | CLAP | Notes |
-|-----|------|------|-------|
-| **Reaper** | ✓ | ✓ | Primary tested host |
-| **Bitwig Studio** | ✓ | ✓ | CLAP native support |
-| **Cubase** | ✓ | — | VST3 native |
-| **FL Studio** | ✓ | — | VST3 support |
-| **Pro Tools** | ✓ | — | VST3 (AAX not supported) |
-| **Logic Pro** | ✓ | — | VST3; AU not supported |
-| **Ableton Live** | ✓ | — | VST3 |
+:::note[What has been tested]
+Bus Channel Strip is developed and tested in **Reaper on Windows**. That is the only host and platform it has been tried in hands-on. VST3 and CLAP are standard formats, so other hosts that load them are expected to work, but none of them has been tested yet. If you try it in another host, please [open an issue](https://github.com/fsecada01/bus_channel_strip/issues) with the host, its version, your OS and what you found, whether it worked or not.
+:::
+
+| DAW | VST3 | CLAP | Status | Notes |
+|-----|------|------|--------|-------|
+| **Reaper** | ✓ | ✓ | Tested (Windows) | Development and test host |
+| **Bitwig Studio** | ✓ | ✓ | Not yet tested | Loads both formats natively |
+| **Cubase** | ✓ | — | Not yet tested | VST3 native |
+| **FL Studio** | ✓ | Check host | Not yet tested | VST3 support |
+| **Ableton Live** | ✓ | Check host | Not yet tested | VST3 support |
+| **Pro Tools** | — | — | Cannot load this plugin | AAX only, so it cannot load VST3 or CLAP plugins |
+| **Logic Pro** | — | — | Cannot load this plugin | AU only, so it cannot load VST3 or CLAP plugins |
+
+The VST3 and CLAP columns say whether the host itself can load that format, as far as the host's own documentation states. CLAP support in hosts is changing, so "Check host" means to look at your host's current documentation. A tick there is not a promise that this plugin has been tried.

@@ -12,7 +12,7 @@ You are an expert audio DSP engineer and Rust systems programmer specializing in
 **Signal chain**: `API5500 EQ → ButterComp2 → Pultec EQ → Dynamic EQ → Transformer → Haas → Punch → Sheen` (the first seven are reorderable slots; Sheen is pinned at the master end)
 **Targets**: VST3 and CLAP plugin formats
 **Platform**: Windows primary (WSL2 available for CI)
-**DAW**: Reaper (primary testing host)
+**DAW**: Reaper on Windows (the only host tested hands-on so far)
 
 ---
 
