@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 #[cfg(test)]
 mod biquad_sanity {
     use biquad::{Biquad, Coefficients, DirectForm1, ToHertz, Type};

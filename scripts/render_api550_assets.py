@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2025-2026 Francis Secada
 """Render the API 550 hardware kit with Blender (Phase 5).
 
 Usage (from the repo root):

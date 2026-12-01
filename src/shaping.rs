@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 use crate::svf::{SvfCoefficients, SvfType, TptSvf};
 use biquad::{Coefficients, Errors, Type};
 

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 /// Integration tests — exercise the full plugin pipeline, not just individual DSP modules.
 ///
 /// These tests create `BusChannelStrip::default()` and catch failure modes that

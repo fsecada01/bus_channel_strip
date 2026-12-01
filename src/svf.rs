@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 //! Trapezoidal-integrated (TPT / ZDF) state-variable filter core.
 //!
 //! The v2.0 EQ filter topology (#15), replacing `biquad::DirectForm1` in

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 //! Extracts a full snapshot of every automatable parameter's plain value,
 //! keyed by its stable `#[id]` string. Mirrors nice-plug's own internal
 //! `GuiContext::get_state()` value-extraction logic (see

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 //! Row of mutually exclusive push buttons bound to an enum parameter (Phase 5, hardware look).
 //!
 //! Used for the 1176 ratio selector: one button per variant, the selected one drawn pressed and

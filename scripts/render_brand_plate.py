@@ -1,4 +1,6 @@
-﻿"""Render the brushed-brass brand plate PNGs with Blender (Phase 5).
+﻿# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2025-2026 Francis Secada
+"""Render the brushed-brass brand plate PNGs with Blender (Phase 5).
 
 Replaces the placeholder art from gen_brand_plate_placeholder.py. Same file names and
 pixel size, so no Rust changes are needed.

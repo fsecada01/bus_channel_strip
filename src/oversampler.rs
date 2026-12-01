@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 //! Cascaded halfband FIR oversampler — shared by the Punch clipper and by
 //! the saturation-bearing modules (Transformer, Pultec tube stage, FET
 //! all-buttons). Each 2× stage is a 23-tap Kaiser-windowed halfband FIR

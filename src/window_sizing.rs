@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 //! Window sizing math for the resizable GUI (issue #20).
 //!
 //! Real continuous host-driven drag-resize is not available: `nice-plug`

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 //! User preset save/load against `~/Documents/Bus Channel Strip/Presets/`
 //! (issue #21). The directory-parameterized `*_in_dir` functions are the
 //! actual implementation and are exercised directly by tests against a

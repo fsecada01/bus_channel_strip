@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 //! Latency-matched bypass path for the inline saturation stages.
 //!
 //! Transformer saturation, the Pultec tube stage, ButterComp2 All-Buttons and Sheen WARMTH run

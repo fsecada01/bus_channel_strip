@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 //! Per-instance stereo micro-detuning (TMT-style, #17): every stereo module
 //! that shares identical L/R filter coefficients gets a tiny, fixed,
 //! per-channel frequency deviation instead, so two plugin instances on the

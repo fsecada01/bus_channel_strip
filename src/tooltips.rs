@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 //! Inline-help tooltip text for every automatable control in the 7 slot
 //! modules (API5500, ButterComp2, Pultec, DynamicEQ, Transformer, Punch,
 //! Haas) plus the pinned master-end Sheen stage (issue #25 / roadmap §4.6).

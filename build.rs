@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 // This build script is used to compile the C++ code in the `cpp` directory.
 // It's a bit of a hack, but it's the easiest way to get the C++ code to compile
 // with the rest of the Rust code.

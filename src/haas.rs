@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 //! Haas Module — Psychoacoustic stereo widener.
 //!
 //! M/S widening + side-only comb (SideComb) OR delayed L/R wide-comb

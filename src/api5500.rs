@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 use crate::detune::{micro_detune_pair, DetuneRng};
 use crate::shaping::{Filter, FilterType};
 use crate::svf::{SvfCoefficients, SvfType};

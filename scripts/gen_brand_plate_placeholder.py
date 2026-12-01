@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2025-2026 Francis Secada
 """Blender-free FALLBACK generator for the brushed-brass brand plate PNGs.
 
 The real art is rendered by scripts/render_brand_plate.py (Blender); use this only when
