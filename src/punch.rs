@@ -84,9 +84,10 @@ impl AlignmentDelay {
 // ============================================================================
 
 /// Clipping algorithm modes
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Enum)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Enum, Default)]
 pub enum ClipMode {
     /// Hard clip: mathematically cleanest, most transparent for small amounts
+    #[default]
     #[name = "Hard"]
     Hard,
     /// Soft clip (tanh): natural compression curve, warmer character
@@ -97,23 +98,18 @@ pub enum ClipMode {
     Cubic,
 }
 
-impl Default for ClipMode {
-    fn default() -> Self {
-        Self::Hard
-    }
-}
-
 // ============================================================================
 // Oversampling Factor Enum
 // ============================================================================
 
 /// Oversampling factor for anti-aliasing
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Enum)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Enum, Default)]
 pub enum OversamplingFactor {
     /// No oversampling (testing only)
     #[name = "1x"]
     X1,
-    /// 4x oversampling - good for real-time mixing
+    /// 4x oversampling - good for real-time mixing (default: good alias suppression at lower CPU cost; user can increase)
+    #[default]
     #[name = "4x"]
     X4,
     /// 8x oversampling - recommended default
@@ -122,12 +118,6 @@ pub enum OversamplingFactor {
     /// 16x oversampling - mastering quality
     #[name = "16x"]
     X16,
-}
-
-impl Default for OversamplingFactor {
-    fn default() -> Self {
-        Self::X4 // 4x gives good alias suppression at lower CPU cost; user can increase
-    }
 }
 
 impl OversamplingFactor {

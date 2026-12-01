@@ -31,8 +31,9 @@ const SC_HP_Q: f32 = 0.707;
 // ============================================================================
 
 /// Selectable compressor personality for the ButterComp2 slot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum, Default)]
 pub enum ButterComp2Model {
+    #[default]
     #[name = "Classic"]
     Classic,
     #[name = "Optical"]
@@ -41,12 +42,6 @@ pub enum ButterComp2Model {
     Vca,
     #[name = "1176 FET"]
     Fet,
-}
-
-impl Default for ButterComp2Model {
-    fn default() -> Self {
-        ButterComp2Model::Classic
-    }
 }
 
 // ============================================================================
@@ -188,6 +183,8 @@ impl FetCompressor {
 
     /// Update parameters — call once per buffer, not per sample.
     /// Coefficient recomputation only happens when values change beyond a threshold.
+    // One arg per automatable parameter; a params struct would reshape the per-block call path.
+    #[allow(clippy::too_many_arguments)]
     pub fn update_parameters(
         &mut self,
         input_db: f32,
@@ -1071,7 +1068,7 @@ mod tests {
         let mut warmup = Vec::new();
         for _ in 0..40 {
             warmup.push(1.0_f32);
-            warmup.extend(std::iter::repeat(0.0_f32).take(burst_len - 1));
+            warmup.extend(std::iter::repeat_n(0.0_f32, burst_len - 1));
         }
 
         let mut adaptive = ButterComp2::new(sr);
@@ -1129,7 +1126,7 @@ mod tests {
         let mut warmup = Vec::new();
         for _ in 0..40 {
             warmup.push(1.0_f32);
-            warmup.extend(std::iter::repeat(0.0_f32).take(burst_len - 1));
+            warmup.extend(std::iter::repeat_n(0.0_f32, burst_len - 1));
         }
 
         let mut comp = ButterComp2::new(sr);

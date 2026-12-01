@@ -16,7 +16,7 @@
 //! "before" and "after" runs from the same machine, idle, power plan fixed.
 
 #[cfg(test)]
-mod perf_baseline {
+mod tests {
     use crate::oversampler::Oversampler;
     use crate::BusChannelStrip;
     use nice_plug::prelude::*;
@@ -665,12 +665,12 @@ mod perf_baseline {
                     let lo = (20.0 / bin_hz).ceil() as usize;
                     let hi = ((20_000.0 / bin_hz) as usize).min(power.len() - 1);
                     let mut alias = 0.0_f64;
-                    for b in lo..=hi {
+                    for (b, &bin_power) in power.iter().enumerate().take(hi + 1).skip(lo) {
                         // Skip bins within +-6 of any harmonic of the tone.
                         let h = (b as f64 * bin_hz / f0).round();
                         let near = (b as f64 * bin_hz - h * f0).abs() / bin_hz <= 6.0;
                         if !near {
-                            alias += power[b];
+                            alias += bin_power;
                         }
                     }
                     row.push_str(&format!(" {:>8.1}", 10.0 * (alias / fund).log10()));

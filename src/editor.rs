@@ -484,8 +484,7 @@ impl Model for Data {
                     // Write all seven slots in one batch so the host sees a
                     // coherent state change. Bypasses are intentionally not
                     // touched: presets define routing, not levels.
-                    for slot in 0..7 {
-                        let mt = preset.chain[slot];
+                    for (slot, &mt) in preset.chain.iter().enumerate() {
                         let ptr = slot_param_ptr(&self.params, slot);
                         let norm = slot_preview_normalized(&self.params, slot, mt);
                         cx.emit(RawParamEvent::BeginSetParameter(ptr));
@@ -1182,13 +1181,12 @@ fn module_type_subtitle(mt: ModuleType) -> &'static str {
 ///
 /// These match `crate::window_sizing::BASE_WINDOW_{WIDTH,HEIGHT}` — the
 /// zoom-level → real-window-size table anchors on this same base size.
-
 pub(crate) fn default_state() -> Arc<ViziaState> {
     // `new_with_default_scale_factor`'s scale factor is a `#[persist]`ed
     // field (see `BusChannelStripParams::editor_state`, issue #20): it's
     // restored from the saved session before the editor is first spawned,
     // so the real host window opens at the last-chosen zoom's size
-    // (`window_sizing::window_size_for_zoom`) instead of always resetting
+    // (base size x `window_sizing::scale_factor_for_zoom`) instead of always resetting
     // to the 1300x860 default. Within a session, `AppEvent::SetZoom`
     // resizes the host window live.
     ViziaState::new_with_default_scale_factor(
@@ -1202,6 +1200,8 @@ pub(crate) fn default_state() -> Arc<ViziaState> {
     )
 }
 
+// One shared handle per meter/analysis feed, passed once from `Plugin::editor()`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn create(
     params: Arc<BusChannelStripParams>,
     editor_state: Arc<ViziaState>,

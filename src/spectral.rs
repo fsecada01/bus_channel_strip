@@ -58,6 +58,7 @@ impl SpectrumData {
 
     /// **GUI thread only.** Copy magnitude values into `out` if new data
     /// is available. Returns `false` when no update was pending.
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))] // only the GUI editor calls this outside tests
     pub fn read_into_slice(&self, out: &mut [f32]) -> bool {
         // Acquire fence: makes all bin stores from the audio thread visible.
         if !self.dirty.swap(false, Ordering::Acquire) {
@@ -1294,6 +1295,7 @@ impl Default for TruePeakData {
 /// detector (e.g. Punch's true-peak hold/decay). Uses a fast time constant
 /// while rising toward `target` (attack) and a slower one while falling
 /// (release), matching standard VU/PPM meter behavior.
+#[cfg_attr(not(feature = "gui"), allow(dead_code))] // only the GUI editor calls this outside tests
 pub fn meter_ballistics_step(
     displayed: f32,
     target: f32,

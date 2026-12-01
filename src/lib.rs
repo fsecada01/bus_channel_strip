@@ -134,8 +134,9 @@ const AUTO_GAIN_MIN: f32 = 0.125; // −18.06 dB
 /// picker. It is intentionally the LAST variant so existing sessions
 /// (saved before Empty existed) still decode their non-Empty values
 /// against the same enum indices 0..6.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Enum)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Enum, Default)]
 pub enum ModuleType {
+    #[default]
     #[name = "API5500 EQ"]
     Api5500EQ,
     #[name = "ButterComp2"]
@@ -152,12 +153,6 @@ pub enum ModuleType {
     Punch,
     #[name = "Empty"]
     Empty,
-}
-
-impl Default for ModuleType {
-    fn default() -> Self {
-        Self::Api5500EQ
-    }
 }
 
 // This is a shortened version of the gain example with most comments removed, check out

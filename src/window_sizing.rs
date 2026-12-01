@@ -68,6 +68,12 @@ pub(crate) fn scale_factor_for_zoom(level: u8) -> f64 {
 
 /// The real host-window size (logical pixels) for a zoom level, preserving
 /// the base window's aspect ratio.
+///
+/// Only the unit tests call this: the editor drives the live window size via
+/// [`scale_factor_for_zoom`] (the persisted `ViziaState` scale factor), so the
+/// function is `cfg(test)` to keep the issue-#20 bounds/aspect-ratio checks
+/// without a dead-code warning in `gui` builds.
+#[cfg(test)]
 pub(crate) fn window_size_for_zoom(level: u8) -> (u32, u32) {
     let scale = scale_factor_for_zoom(level);
     (

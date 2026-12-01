@@ -432,6 +432,7 @@ impl PultecEQ {
     /// state, so it's safe to call from the GUI thread. Detune (#17) is
     /// intentionally omitted here (±0.3%, inaudible on a visual display).
     #[allow(clippy::too_many_arguments)]
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))] // only the GUI editor calls this outside tests
     pub fn frequency_response_db(
         sample_rate: f32,
         lf_boost_freq: f32,
@@ -552,6 +553,8 @@ impl PultecEQ {
     /// * `hf_cut_freq` - High frequency cut frequency (5, 10, 20 kHz)
     /// * `hf_cut_db` - High frequency attenuation (0..8 dB; negated internally)
     /// * `tube_drive` - Tube saturation amount (0.0 to 1.0)
+    // One arg per automatable parameter; a params struct would reshape the per-block call path.
+    #[allow(clippy::too_many_arguments)]
     pub fn update_parameters(
         &mut self,
         lf_boost_freq: f32,

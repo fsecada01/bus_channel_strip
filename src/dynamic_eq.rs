@@ -205,20 +205,15 @@ impl BandFilter {
 ///   -96 dB so extreme silence doesn't push the peaking EQ into numerical
 ///   corner cases. No hold or hysteresis — it responds purely to the
 ///   instantaneous envelope level through the attack/release smoother.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum, Default)]
 pub enum DynamicMode {
+    #[default]
     #[name = "Compress Down"]
     CompressDownward,
     #[name = "Expand Up"]
     ExpandUpward,
     #[name = "Gate"]
     Gate,
-}
-
-impl Default for DynamicMode {
-    fn default() -> Self {
-        DynamicMode::CompressDownward
-    }
 }
 
 /// How every band's detector turns its band-passed signal into a level.

@@ -70,6 +70,8 @@ pub struct BusChannelStripParams {
     pub theme_daylight: Arc<AtomicBool>,
 }
 
+// Not derivable: the `gui` build seeds `editor_state` via `editor::default_state()`.
+#[allow(clippy::derivable_impls)]
 impl Default for BusChannelStripParams {
     fn default() -> Self {
         Self {

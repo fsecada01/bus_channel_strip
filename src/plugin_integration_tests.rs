@@ -13,7 +13,7 @@
 /// directly — this exercises the plugin's real module instance (same init, same sample rate)
 /// without needing NIH-plug's crate-private param setters.
 #[cfg(test)]
-mod plugin_integration_tests {
+mod tests {
     use crate::BusChannelStrip;
     use nice_plug::buffer::Buffer;
     use nice_plug::prelude::Params;
@@ -31,7 +31,7 @@ mod plugin_integration_tests {
         20.0 * peak.log10()
     }
 
-    fn run_pultec<F: FnMut(&mut Buffer)>(l: &mut Vec<f32>, r: &mut Vec<f32>, mut f: F) {
+    fn run_pultec<F: FnMut(&mut Buffer)>(l: &mut [f32], r: &mut [f32], mut f: F) {
         let n = l.len();
         let mut buf = Buffer::default();
         unsafe {
@@ -97,8 +97,10 @@ mod plugin_integration_tests {
     #[test]
     fn test_pultec_zero_gains_are_transparent() {
         let sr = 48_000.0_f32;
-        let mut plugin = BusChannelStrip::default();
-        plugin.pultec = crate::pultec::PultecEQ::new(sr);
+        let mut plugin = BusChannelStrip {
+            pultec: crate::pultec::PultecEQ::new(sr),
+            ..Default::default()
+        };
         plugin.pultec.update_parameters(
             60.0, 0.0, 0.67, 100.0, 0.0, 0.5, 10000.0, 0.0, 0.5, 10000.0, 0.0, 0.0,
         );
@@ -121,8 +123,10 @@ mod plugin_integration_tests {
     #[test]
     fn test_pultec_lf_boost_plugin_instance_30hz() {
         let sr = 48_000.0_f32;
-        let mut plugin = BusChannelStrip::default();
-        plugin.pultec = crate::pultec::PultecEQ::new(sr);
+        let mut plugin = BusChannelStrip {
+            pultec: crate::pultec::PultecEQ::new(sr),
+            ..Default::default()
+        };
         plugin.pultec.update_parameters(
             60.0, 15.0, 0.67, // LF boost: 60 Hz, +15 dB, default width
             100.0, 0.0, 0.5, // LF cut: off
@@ -148,8 +152,10 @@ mod plugin_integration_tests {
     #[test]
     fn test_pultec_lf_resonant_bump_at_corner() {
         let sr = 48_000.0_f32;
-        let mut plugin = BusChannelStrip::default();
-        plugin.pultec = crate::pultec::PultecEQ::new(sr);
+        let mut plugin = BusChannelStrip {
+            pultec: crate::pultec::PultecEQ::new(sr),
+            ..Default::default()
+        };
         plugin.pultec.update_parameters(
             100.0, 15.0, 0.67, 100.0, 0.0, 0.5, 10000.0, 0.0, 0.5, 10000.0, 0.0, 0.0,
         );
@@ -385,8 +391,10 @@ mod plugin_integration_tests {
     #[test]
     fn test_pultec_hf_boost_plugin_instance_8khz() {
         let sr = 48_000.0_f32;
-        let mut plugin = BusChannelStrip::default();
-        plugin.pultec = crate::pultec::PultecEQ::new(sr);
+        let mut plugin = BusChannelStrip {
+            pultec: crate::pultec::PultecEQ::new(sr),
+            ..Default::default()
+        };
         plugin.pultec.update_parameters(
             60.0, 0.0, 0.67, 100.0, 0.0, 0.5, 8000.0, 10.0, 0.5, 10000.0, 0.0, 0.0,
         );
