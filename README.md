@@ -36,6 +36,8 @@ The current build is the **v2.0.0-beta.1** [pre-release](https://github.com/fsec
 
 Every build includes the GUI and both plugin formats. The beta builds are **unsigned**, so Windows SmartScreen and macOS Gatekeeper will warn on first run; the [install guide](https://fsecada01.github.io/bus_channel_strip/install/) has the steps. Back up your sessions before opening them with the beta.
 
+**Host compatibility:** Bus Channel Strip is developed and tested in Reaper on Windows, and that is the only host and platform it has been tried in hands-on. VST3 and CLAP are standard formats, so other hosts that load them are expected to work, but none has been tested yet. The macOS and Linux builds come from CI and have had little hands-on testing. If you try another host, please [open an issue](../../issues) and say how it went.
+
 **Install paths (manual install):**
 
 | Format | Windows | macOS | Linux |

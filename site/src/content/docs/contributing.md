@@ -13,7 +13,7 @@ Thank you for your interest in contributing to Bus Channel Strip. This guide cov
 | LLVM/Clang | 19+ | Required for Skia bindings on Windows. Download from [releases.llvm.org](https://releases.llvm.org/) |
 | Node.js | 20+ | Required for the documentation site only |
 | Git | any recent | Standard version control |
-| Reaper | 7.x | Primary DAW for plugin testing. A free evaluation license is available |
+| Reaper | 7.x | The DAW the plugin is developed and tested in (on Windows). A free evaluation license is available |
 
 ## Clone and Build (Plugin)
 
