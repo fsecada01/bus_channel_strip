@@ -25,25 +25,38 @@ Every module is individually bypassable and fully automatable. Every parameter r
 
 ## Download
 
-Go to [**Releases**](../../releases/latest) and grab the archive for your platform:
+The current build is the **v2.0.0-beta.1** [pre-release](https://github.com/fsecada01/bus_channel_strip/releases/tag/v2.0.0-beta.1). The [latest stable release](../../releases/latest) is still v1.0.0, so the "latest" link does not point at the beta.
 
-| Platform | File |
-|----------|------|
-| Windows (x64) | `Bus-Channel-Strip-windows.zip` |
-| macOS Apple Silicon | `Bus-Channel-Strip-macos-arm64.tar.gz` |
-| macOS Intel | `Bus-Channel-Strip-macos-intel.tar.gz` |
-| Linux (x64) | `Bus-Channel-Strip-linux.tar.gz` |
+| Platform | Installer | Manual archive |
+|----------|-----------|----------------|
+| Windows (x64) | `Bus-Channel-Strip-windows.msi` | `Bus-Channel-Strip-windows.zip` |
+| macOS Apple Silicon | `Bus-Channel-Strip-macos-arm64.pkg` | `Bus-Channel-Strip-macos-arm64.tar.gz` |
+| macOS Intel | `Bus-Channel-Strip-macos-intel.pkg` | `Bus-Channel-Strip-macos-intel.tar.gz` |
+| Linux (x64) | n/a | `Bus-Channel-Strip-linux.tar.gz` |
 
-**Install paths:**
+Every build includes the GUI and both plugin formats. The beta builds are **unsigned**, so Windows SmartScreen and macOS Gatekeeper will warn on first run; the [install guide](https://fsecada01.github.io/bus_channel_strip/install/) has the steps. Back up your sessions before opening them with the beta.
+
+**Install paths (manual install):**
 
 | Format | Windows | macOS | Linux |
 |--------|---------|-------|-------|
 | VST3 | `C:\Program Files\Common Files\VST3\` | `~/Library/Audio/Plug-Ins/VST3/` | `~/.vst3/` |
 | CLAP | `C:\Program Files\Common Files\CLAP\` | `~/Library/Audio/Plug-Ins/CLAP/` | `~/.clap/` |
 
-> **macOS Intel note:** The Intel build ships without the GUI (Skia cross-compile limitation on Apple Silicon runners). All DSP is present and functional; use the ARM64 build if you need the visual interface.
+The Windows and macOS installers install system-wide (the macOS `.pkg` uses `/Library/Audio/Plug-Ins/`).
 
 ---
+
+## What's New in v2.0.0-beta.1
+
+- **Hardware-style GUI:** faceplates, knobs and faders rendered in Blender for every module.
+- **Presets:** 20 factory presets, a browser, and user save/load.
+- **Zoom levels and themes:** 75% to 200% zoom, plus a Daylight theme.
+- **Rebuilt sound engine:** TPT state-variable EQ filters, a Linear Phase Pultec, hysteresis-modeled saturation, stereo micro-detuning, a ButterComp2 adaptive envelope and Punch true-peak detection.
+- **Faster:** a polyphase oversampler cut full-chain CPU about 3x in our benchmark.
+- **Installers:** Windows MSI and macOS pkg, unsigned for now.
+
+Full details are in the [changelog](https://fsecada01.github.io/bus_channel_strip/changelog/).
 
 ## What's New in v1.0.0
 
@@ -85,34 +98,36 @@ The seven-slot rack got a ground-up UX overhaul:
 
 ## Coming in v2.0
 
+**Status:** v2.0.0-beta.1 is out. Everything below is implemented except macOS code signing and notarization, which is waiting on certificates. Still open before 2.0.0: signing, listening tests, and checks of the Daylight theme, 150%/200% zoom and long sessions. Resizing ships as discrete zoom levels (75% to 200%), and saturation oversampling is adaptive (4x below 88 kHz, 2x from 88.2 kHz up).
+
 Theme: **"Stop sounding digital."** A perceived-quality release targeting the four artifacts that read as "digital" to a trained ear — top-octave aliasing, midrange phase smear, lifeless memoryless saturation, and overly-precise stereo imaging. ~3-month scope. Full requirements in [`docs/V2_ROADMAP.md`](docs/V2_ROADMAP.md).
 
 ### DSP track (weeks 1-6)
 
-- [ ] **Universal 4× internal oversampling** across every module containing a nonlinearity (ButterComp2, Pultec tube saturation, Transformer, Sheen WARMTH). Punch oversampling normalized as a global quality preset.
-- [ ] **TPT (topology-preserving transform) state-variable filter cores** replace biquad direct-form-1 in API5500, Pultec, DynamicEQ, and Sheen EQ stages — eliminates phase smear at extreme Q and cleanly accepts coefficient automation.
-- [ ] **Optional linear-phase mode** on Pultec (mastering EQ) — windowed-sinc FIR with FFT convolution, ~512-sample latency at 4×.
-- [ ] **Single-cell Preisach hysteresis model** in Transformer core + as an opt-in "tape" mode on Sheen WARMTH — gives saturation actual *memory* (output depends on input history, not just present input), which is what "lifeless" really means perceptually.
-- [ ] **Per-channel coefficient micro-detuning** (TMT-style ±0.3%) on API5500, Pultec, Transformer, Sheen — produces natural stereo decorrelation rather than the unnaturally precise center image of identical L/R coefficients.
-- [ ] **ButterComp2 adaptive envelope** — program-dependent attack curve that softens on transient-dense material (drum bus auto-softening, vocal bus auto-tightening).
-- [ ] **Punch true-peak detection** (ITU-R BS.1770-4) with intersample peak metering and a -1 dBTP default ceiling.
+- [x] **Universal 4× internal oversampling** across every module containing a nonlinearity (ButterComp2, Pultec tube saturation, Transformer, Sheen WARMTH). Punch oversampling normalized as a global quality preset.
+- [x] **TPT (topology-preserving transform) state-variable filter cores** replace biquad direct-form-1 in API5500, Pultec, DynamicEQ, and Sheen EQ stages — eliminates phase smear at extreme Q and cleanly accepts coefficient automation.
+- [x] **Optional linear-phase mode** on Pultec (mastering EQ) — windowed-sinc FIR with FFT convolution, ~512-sample latency at 4×.
+- [x] **Single-cell Preisach hysteresis model** in Transformer core + as an opt-in "tape" mode on Sheen WARMTH — gives saturation actual *memory* (output depends on input history, not just present input), which is what "lifeless" really means perceptually.
+- [x] **Per-channel coefficient micro-detuning** (TMT-style ±0.3%) on API5500, Pultec, Transformer, Sheen — produces natural stereo decorrelation rather than the unnaturally precise center image of identical L/R coefficients.
+- [x] **ButterComp2 adaptive envelope** — program-dependent attack curve that softens on transient-dense material (drum bus auto-softening, vocal bus auto-tightening).
+- [x] **Punch true-peak detection** (ITU-R BS.1770-4) with intersample peak metering and a -1 dBTP default ceiling.
 
 ### UI track (weeks 4-10)
 
-- [ ] **Resizable window** (1100×750 to 2400×1400, locked aspect) with HiDPI awareness — currently locked at 1300×860.
-- [ ] **Preset system** — 20 factory presets across genres (rock drum bus, pop vocal bus, hip-hop master, jazz acoustic, EDM master, podcast voice, classical orchestra, etc.), browser UI with categories, user save/load to `~/Documents/Bus Channel Strip/Presets/`, current-preset name in chassis header with diff indicator.
-- [ ] **Per-module inline metering** — tiny reactive spectrum strip atop each EQ module, consistent GR meters on compressors, saturation meters on Transformer / Punch / Sheen WARMTH.
-- [ ] **Visual polish pass** — typography rhythm (12/14/16/20/24px scale), spacing rhythm (4/8/12/16/24px grid), knob spring-back micro-interactions, follow-cursor value tooltips during drag, custom SVG icon set replacing Unicode glyphs.
-- [ ] **Theming** — ships with two curated themes (Studio dark, Daylight bright). User-customizable colors deferred to v2.1.
-- [ ] **Tooltips** — hover any control >800ms for control name + one-sentence description (text lives in `src/tooltips.rs`).
+- [x] **Resizable window** (1100×750 to 2400×1400, locked aspect) with HiDPI awareness — currently locked at 1300×860.
+- [x] **Preset system** — 20 factory presets across genres (rock drum bus, pop vocal bus, hip-hop master, jazz acoustic, EDM master, podcast voice, classical orchestra, etc.), browser UI with categories, user save/load to `~/Documents/Bus Channel Strip/Presets/`, current-preset name in chassis header with diff indicator.
+- [x] **Per-module inline metering** — tiny reactive spectrum strip atop each EQ module, consistent GR meters on compressors, saturation meters on Transformer / Punch / Sheen WARMTH.
+- [x] **Visual polish pass** — typography rhythm (12/14/16/20/24px scale), spacing rhythm (4/8/12/16/24px grid), knob spring-back micro-interactions, follow-cursor value tooltips during drag, custom SVG icon set replacing Unicode glyphs.
+- [x] **Theming** — ships with two curated themes (Studio dark, Daylight bright). User-customizable colors deferred to v2.1.
+- [x] **Tooltips** — hover any control >800ms for control name + one-sentence description (text lives in `src/tooltips.rs`).
 
 ### Foundation work (opportunistic, no dedicated track)
 
-- [ ] **`lib.rs` refactor** — extract per-module parameter definitions into a `params/` module (forced by the preset system work).
-- [ ] **CI/CD fix** — repair the macOS / Linux GitHub Actions builds that currently fail (forced by the signed-installer work).
+- [x] **`lib.rs` refactor** — extract per-module parameter definitions into a `params/` module (forced by the preset system work).
+- [x] **CI/CD fix** — repair the macOS / Linux GitHub Actions builds that currently fail (forced by the signed-installer work).
 - [ ] **macOS code signing + notarization** — required for "broader audience" distribution.
-- [ ] **Installer packages** (Windows MSI, macOS pkg) replacing zip extraction.
-- [ ] **Test coverage expansion** — every new DSP module tested at the same density as Sheen.
+- [x] **Installer packages** (Windows MSI, macOS pkg) replacing zip extraction.
+- [x] **Test coverage expansion** — every new DSP module tested at the same density as Sheen.
 
 ### Compatibility notes (planned)
 

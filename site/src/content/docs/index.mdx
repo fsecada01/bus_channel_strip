@@ -5,28 +5,34 @@ template: splash
 hero:
   tagline: Seven classic processors. One pinned polish coat. One signal chain.
   actions:
-    - text: Download v1.0.0
-      link: https://github.com/fsecada01/bus_channel_strip/releases/latest
+    - text: Download v2.0.0-beta.1
+      link: https://github.com/fsecada01/bus_channel_strip/releases/tag/v2.0.0-beta.1
       icon: external
       variant: primary
     - text: Module Reference
       link: /bus_channel_strip/modules/
       icon: right-arrow
       variant: secondary
-    - text: v2.0 Roadmap
-      link: /bus_channel_strip/roadmap/
+    - text: What's new in v2.0
+      link: /bus_channel_strip/changelog/
       icon: rocket
+      variant: minimal
+    - text: Stable v1.0.0
+      link: https://github.com/fsecada01/bus_channel_strip/releases/latest
+      icon: external
       variant: minimal
 ---
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-<Card title="New in v1.0.0 — Sheen + multi-fx rack redesign">
-**Sheen** is a hidden master-end polish coat pinned post-Punch. Click the brushed-brass **API** brand plate in the chassis header to flip into a back view with five sliders: BODY (low shelf 100 Hz), PRESENCE (peak 3 kHz), AIR (high shelf 14 kHz), WARMTH (Sonnox Inflator polynomial @ 2× oversample), WIDTH (M/S side-only with mono lows protected). Default-on at research-grounded factory tuning so the plugin sounds finished out of the box.
+<Card title="New in v2.0.0-beta.1: a hardware look, presets and a rebuilt sound engine">
+Every module now has a faceplate rendered in Blender, with new knob and fader styles. There are 20 factory presets with a browser and user save/load, five zoom levels (75% to 200%), a Daylight theme, tooltips and per-module metering.
 
-**Multi-fx rack redesign** — the seven-slot rack got a ground-up UX overhaul: native vizia drag-drop replacing the previous broken state machine, swap-or-insert hit-test (drop in left third / middle / right third), live cyan/yellow drop-position preview, floating ghost label tracking the cursor, focus mode (`1`..`7` / `Esc`), library sidebar as the sole add path, and brushed-brass brand plate.
+Under the hood, every EQ stage moved to TPT state-variable filters, the Pultec gained a Linear Phase mode, Transformer and Sheen WARMTH gained hysteresis-modeled saturation, and a rewritten oversampler cut full-chain CPU about 3x in our benchmark. Installers are available for Windows (MSI) and macOS (pkg).
 
-[Full v1.0.0 release notes →](https://github.com/fsecada01/bus_channel_strip/releases/tag/v1.0.0) · [What's coming in v2.0 →](/bus_channel_strip/roadmap/)
+This is a **pre-release**: back up your sessions first, and note that the installers are unsigned.
+
+[Download the beta](https://github.com/fsecada01/bus_channel_strip/releases/tag/v2.0.0-beta.1) · [Full changelog →](/bus_channel_strip/changelog/) · [Roadmap status →](/bus_channel_strip/roadmap/)
 </Card>
 
 ## Signal Chain

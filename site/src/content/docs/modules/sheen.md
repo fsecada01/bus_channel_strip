@@ -111,5 +111,6 @@ Sessions saved before v1.0 load with Sheen ON at factory defaults — playback w
 | `sheen_warmth_bypass` | Bool | true/false | false |
 | `sheen_width` | Float | 0.0..=1.0 | 0.50 |
 | `sheen_width_bypass` | Bool | true/false | false |
+| `sheen_warmth_tape_mode` | Bool | true/false | false |
 
 All FloatParams use `SmoothingStyle::Linear(5.0)` for click-free transitions. Cached in the audio thread once per buffer; filter coefficients regenerate only when the cached value actually changes.

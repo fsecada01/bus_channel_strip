@@ -7,7 +7,60 @@ For full release notes, binaries, and platform-specific archives, see the [GitHu
 
 ---
 
-## v2.0.0 — Unreleased
+## v2.0.0-beta.1 — 2026-11-30
+
+:::caution[Pre-release]
+This is the first public beta of v2.0.0, published as a [GitHub pre-release](https://github.com/fsecada01/bus_channel_strip/releases/tag/v2.0.0-beta.1). Parameter IDs are unchanged from v1.0, so v1.0 sessions load, but several modules now sound different (details below), so back up your sessions before opening them with this build. The installers are unsigned.
+:::
+
+Theme: **"Stop sounding digital."** v2.0 is a perceived-quality release. The chassis, signal chain and module set stay the same; every module sounds and feels better, and the UI gains presets, zoom levels, themes and a hardware-style look.
+
+### Highlights
+
+**GUI**
+
+- **Hardware-style look.** Every module card has a faceplate rendered in Blender, with rendered knob and fader styles (chicken-head, fluted, Davies, dual-concentric, hex) and a per-model look for each ButterComp2 model (1176 FET, LA-2A-style Optical, VCA, Classic). The brass brand plate and the Sheen and Dynamic EQ back views got the same treatment. Knobs and faders support drag, Shift for fine control, scroll and double-click reset.
+- **Presets.** A preset browser with 20 factory presets, plus user save and load in `~/Documents/Bus Channel Strip/Presets/`.
+- **Zoom levels.** 75%, 100%, 125%, 150% and 200% of the base 1300×860 window, keeping the aspect ratio. Resizing is in discrete steps rather than free drag, because the GUI framework does not yet support host-driven drag-resize.
+- **Daylight theme.** A bright theme alongside the default Studio dark theme.
+- **Tooltips, inline metering and a visual polish pass.** Hover any control for its name and a one-line description; each module gets its own meters.
+
+**DSP**
+
+- **TPT state-variable filters** in every EQ stage, and an optional **Linear Phase** Pultec (both detailed below).
+- **Hysteresis-modeled saturation** in Transformer and, opt-in, in Sheen WARMTH (detailed below).
+- **Stereo micro-detuning.** API5500, Pultec, Transformer and Sheen apply a small fixed per-channel frequency deviation (±0.3%) so the stereo image is not machine-identical. It is not an automatable parameter. See [ADR-0013](https://github.com/fsecada01/bus_channel_strip/blob/main/docs/adr/0013-stereo-micro-detuning.md).
+- **ButterComp2 adaptive envelope.** The Classic model's release adapts to the program material. The new `comp_adaptive_env_bypass` parameter restores the original fixed envelope exactly.
+- **Punch true-peak detection** with intersample peak metering and a −1 dBTP default ceiling.
+- **Sheen WARMTH** now runs through the shared oversampler.
+
+**Performance**
+
+- **Faster oversampler.** The shared halfband oversampler was rewritten as a polyphase filter. In the benchmark for that change, the full chain went from 1123 µs to 363 µs per 256-sample block at 48 kHz (about 3.1× faster), which is roughly 21% of one core down to roughly 7%. Latency is unchanged.
+- **Adaptive saturation oversampling.** The saturation stages run at 4× below 88 kHz and 2× from 88.2 kHz up.
+- **Metering only when needed.** True-peak metering is off while the editor is closed.
+- **No clicks when a saturation stage is switched on or off.** A stage that is off stays latency-matched and crossfades over 1 ms. See [ADR-0017](https://github.com/fsecada01/bus_channel_strip/blob/main/docs/adr/0017-cpu-policy-adaptive-oversampling-gated-metering.md).
+
+**Distribution**
+
+- **Installers.** A Windows `.msi` and a macOS `.pkg` for each architecture, alongside the `.zip` and `.tar.gz` archives.
+- **GUI on every platform.** The macOS Intel build now includes the GUI.
+- **License.** GPL-3.0-or-later, with a separate [trademark policy](https://github.com/fsecada01/bus_channel_strip/blob/main/TRADEMARK.md) for the name, logo and brass plate.
+
+### Known limitations in this beta
+
+- **Unsigned.** Windows SmartScreen and macOS Gatekeeper will warn on first run. Code signing is planned (see [ADR-0015](https://github.com/fsecada01/bus_channel_strip/blob/main/docs/adr/0015-installer-signing.md)) and is waiting on certificates.
+- **Tested mainly in Reaper on Windows.** The macOS and Linux builds are produced by CI and have had less hands-on testing. Bug reports from other hosts and platforms are welcome.
+- **Not fully checked yet:** the Daylight theme, 150% and 200% zoom across every module card, and long sessions with card scrolling.
+
+### Upgrading from v1.0
+
+- v1.0 sessions load without relinking or missing-parameter warnings, because no parameter IDs changed.
+- Expect audible differences: the EQ filter core changed, and Transformer is warmer by default. Both are described below.
+- Linear Phase is off by default, so sessions keep their zero-latency behaviour on load.
+- To get the v1.0 Transformer saturation back, turn on `transformer_hysteresis_bypass`.
+
+The sections below describe the larger sound changes in detail.
 
 ### EQ filter topology: TPT state-variable filters (breaking *sound* change)
 
