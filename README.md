@@ -7,7 +7,7 @@
 [![Rust](https://img.shields.io/badge/rust-nightly-orange.svg)](https://www.rust-lang.org)
 [![VST3](https://img.shields.io/badge/VST3-supported-blue.svg)](https://steinbergmedia.github.io/vst3_doc/)
 [![CLAP](https://img.shields.io/badge/CLAP-supported-green.svg)](https://cleveraudio.org/)
-[![License](https://img.shields.io/badge/license-GPL--3.0-red.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-red.svg)](LICENSE)
 
 *Built with [NIH-Plug](https://github.com/robbert-vdh/nih-plug), [Airwindows DSP](https://github.com/airwindows/airwindows), and [vizia](https://vizia.dev/)*
 
@@ -276,6 +276,14 @@ Internal design documents in `docs/`:
 
 ## License
 
-GPL-3.0-or-later. See [LICENSE](LICENSE).
+Copyright (C) 2025-2026 Francis Secada.
+
+Bus Channel Strip is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version. See [LICENSE](LICENSE).
+
+The GPL lets anyone use, study, change and sell this software, but anyone who distributes a modified
+version (including a re-skin) must release their complete source under the same license. The name and
+logo are covered separately: see [TRADEMARK.md](TRADEMARK.md).
 
 Airwindows source code is copyright Chris Johnson, released under the MIT license.
