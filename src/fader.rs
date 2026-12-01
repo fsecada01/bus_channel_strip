@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 //! Linear fader bound to a NIH-plug parameter (Phase 5, hardware look).
 //!
 //! The track is one pre-rendered sprite (slot, bezel and tick scale baked in) and the cap is a

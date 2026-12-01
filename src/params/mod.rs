@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 //! Parameter definitions, split one file per DSP module (issue #21 / roadmap
 //! §4.2, §5). Every leaf keeps its original `#[id = "..."]` string via a bare
 //! `#[nested]` (no `id_prefix`, no `group`) so host automation and existing

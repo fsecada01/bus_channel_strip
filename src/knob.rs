@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 //! Rotary knob bound to a NIH-plug parameter (Phase 5, hardware look).
 //!
 //! The face is a pre-rendered sprite (see `scripts/render_api550_assets.py`), identical in every

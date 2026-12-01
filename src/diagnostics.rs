@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 //! Opt-in runtime probe, compiled only with `--features diagnostics` (`just deploy-diag`).
 //!
 //! The audio thread records per-slot peak levels, the IO layout, the slot order and DynEQ

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 // src/components.rs
 // Reusable UI components for the Bus Channel Strip editor
 

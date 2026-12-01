@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 //! The ~20 factory presets shipped with the plugin (issue #21 §DoD). Each
 //! preset is built by taking a full snapshot of every parameter's default
 //! value (via [`default_param_values`]) and overlaying a small, curated list

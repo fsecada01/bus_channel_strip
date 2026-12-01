@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2025-2026 Francis Secada
 """Render the extra knob and fader styles with Blender (Phase 5, control diversity).
 
 Usage (from the repo root):

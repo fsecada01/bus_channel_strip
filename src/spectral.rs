@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 // src/spectral.rs — Lock-free spectrum analysis pipeline.
 //
 // SpectrumData is written by the audio thread and read by the GUI thread

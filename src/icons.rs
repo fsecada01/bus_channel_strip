@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 // src/icons.rs
 // Small vector icon set rendered through Skia paths, replacing the previous
 // Unicode-glyph icons (roadmap v2.0 §4.4 — see docs/V2_ROADMAP.md).

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 //! Raster UI assets embedded in the plugin binary (Phase 5, Blender asset pipeline).
 //!
 //! Each image is `include_bytes!`'d so the plugin stays a single self-contained file, then

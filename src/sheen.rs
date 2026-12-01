@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 //! Sheen Module — master-end "polish coat".
 //!
 //! Pinned at the end of the chain (post-Punch, pre-master-gain). Always present

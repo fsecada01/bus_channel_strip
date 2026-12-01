@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 //! Preset system (issue #21): the `.bcs` schema, parameter-snapshot/diff
 //! helpers, the factory preset library, and user save/load against
 //! `~/Documents/Bus Channel Strip/Presets/`.

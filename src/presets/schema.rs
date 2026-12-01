@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Francis Secada
 //! The `.bcs` preset file format: a versioned wrapper around a parameter-ID
 //! keyed value map (issue #21). Deliberately does NOT carry nice-plug's
 //! `PluginState::fields` map — that's where `#[persist]` GUI state like
