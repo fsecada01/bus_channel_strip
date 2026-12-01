@@ -301,4 +301,6 @@ The GPL lets anyone use, study, change and sell this software, but anyone who di
 version (including a re-skin) must release their complete source under the same license. The name and
 logo are covered separately: see [TRADEMARK.md](TRADEMARK.md).
 
-Airwindows source code is copyright Chris Johnson, released under the MIT license.
+The ButterComp2 algorithm is from [Airwindows](https://github.com/airwindows/airwindows), copyright Chris Johnson,
+released under the MIT license. Its notice and the other third-party credits are in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
