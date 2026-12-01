@@ -1278,6 +1278,21 @@ param-slider:active .value {
     top: -20px;
 }
 
+/* #25 hover-delay help tooltips (vizia's `tooltip` element, see
+   `components::attach_tooltip`). vizia's default `label` rule sets
+   `text-wrap: false`, so a help sentence never wrapped: it ran straight out of
+   the 160px `tooltip` box and across the neighbouring modules. Allow wrapping
+   and give the box room for a full sentence. The label cap is the box cap
+   minus the box's 8px padding on each side. */
+tooltip {
+    max-width: 240px;
+}
+
+tooltip label {
+    text-wrap: true;
+    max-width: 224px;
+}
+
 /* Specialized slider themes */
 .frequency-slider {
     border: 1px solid rgba(64, 160, 208, 0.3);
