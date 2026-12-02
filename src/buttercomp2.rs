@@ -122,7 +122,9 @@ pub struct FetCompressor {
     // Linear gain values derived from dB params.
     input_gain_linear: f32,
     output_gain_linear: f32,
-    // The two gains above are this block's targets; `process` ramps to them.
+    // The two gains above are this block's targets; `process` ramps to them. The threshold is
+    // `-input_db`, so it ramps with the input gain.
+    threshold_ramp: BlockRamp,
     input_ramp: BlockRamp,
     output_ramp: BlockRamp,
     // Detection-path high-pass filter — stops kick/bass from triggering GR.
@@ -166,6 +168,7 @@ impl FetCompressor {
             cached_auto_release: false,
             input_gain_linear: 1.0,
             output_gain_linear: 1.0,
+            threshold_ramp: BlockRamp::default(),
             input_ramp: BlockRamp::default(),
             output_ramp: BlockRamp::default(),
             sc_hp_l: DirectForm1::<f32>::new(flat_hp),
@@ -239,6 +242,7 @@ impl FetCompressor {
 
     /// Reset all envelope state. May be called from the audio thread (no allocation).
     pub fn reset(&mut self) {
+        self.threshold_ramp.reset();
         self.input_ramp.reset();
         self.output_ramp.reset();
         self.envelope_db = 0.0;
@@ -257,6 +261,7 @@ impl FetCompressor {
     pub fn end_block(&mut self) {
         self.sat_dry_l.end_block();
         self.sat_dry_r.end_block();
+        self.threshold_ramp.end_block();
         self.input_ramp.end_block();
         self.output_ramp.end_block();
     }
@@ -294,16 +299,23 @@ impl FetCompressor {
     #[inline]
     #[cfg(test)]
     pub fn process_sample(&mut self, in_l: f32, in_r: f32) -> (f32, f32) {
-        self.process_sample_with_gains(in_l, in_r, self.input_gain_linear, self.output_gain_linear)
+        self.process_sample_with(
+            in_l,
+            in_r,
+            self.input_gain_linear,
+            self.output_gain_linear,
+            -self.cached_input_db,
+        )
     }
 
     #[inline]
-    fn process_sample_with_gains(
+    fn process_sample_with(
         &mut self,
         in_l: f32,
         in_r: f32,
         input_gain: f32,
         output_gain: f32,
+        effective_threshold: f32,
     ) -> (f32, f32) {
         let is_all_buttons = self.cached_ratio == FetRatio::All;
 
@@ -325,7 +337,6 @@ impl FetCompressor {
         // Stage 3 — Gain computer in log domain.
         let x_db = (20.0 * x_abs.max(FET_LEVEL_FLOOR).log10()).max(FET_DB_FLOOR);
         // Threshold shifts with input drive: louder input → earlier engagement.
-        let effective_threshold = -self.cached_input_db;
         let over_db = (x_db - effective_threshold).max(0.0);
         let ratio_val = self.cached_ratio.value();
         let mut gr_target = if over_db > 0.0 {
@@ -429,6 +440,7 @@ impl FetCompressor {
     /// `AUDIO_IO_LAYOUTS` declaration which specifies a stereo main output).
     pub fn process(&mut self, buffer: &mut Buffer) {
         let samples = buffer.samples();
+        self.threshold_ramp.begin(-self.cached_input_db, samples);
         self.input_ramp.begin(self.input_gain_linear, samples);
         self.output_ramp.begin(self.output_gain_linear, samples);
         for mut frame in buffer.iter_samples() {
@@ -437,12 +449,14 @@ impl FetCompressor {
             if let (Some(l), Some(r)) = (iter.next(), iter.next()) {
                 let input_gain = self.input_ramp.advance();
                 let output_gain = self.output_ramp.advance();
+                let threshold = self.threshold_ramp.advance();
                 let (out_l, out_r) =
-                    self.process_sample_with_gains(*l, *r, input_gain, output_gain);
+                    self.process_sample_with(*l, *r, input_gain, output_gain, threshold);
                 *l = out_l;
                 *r = out_r;
             }
         }
+        self.threshold_ramp.finish();
         self.input_ramp.finish();
         self.output_ramp.finish();
     }
@@ -1770,5 +1784,54 @@ mod tests {
                 "{name}: step of {largest} in a change of {total}"
             );
         }
+    }
+
+    /// Raising FET Input also lowers the threshold. Both must move together across the block: a
+    /// threshold that jumps ahead of the drive cuts a notch into a signal that is above it.
+    #[test]
+    fn test_fet_threshold_follows_the_input_ramp() {
+        const N: usize = 256;
+        const LEVEL: f32 = 0.5;
+        let mut fet = FetCompressor::new(48_000.0);
+        let set = |fet: &mut FetCompressor, input_db: f32| {
+            fet.update_parameters(input_db, 0.0, 0.02, 250.0, FetRatio::R4, false, 20.0);
+        };
+        let run = |fet: &mut FetCompressor| {
+            // Alternating, so the detector's high-pass does not remove it.
+            let mut l: Vec<f32> = (0..N)
+                .map(|n| if n % 2 == 0 { LEVEL } else { -LEVEL })
+                .collect();
+            let mut r = l.clone();
+            let mut buffer = Buffer::default();
+            // SAFETY: the slices outlive the buffer, which is dropped before they are read.
+            unsafe {
+                buffer.set_slices(N, |slices| {
+                    slices.clear();
+                    slices.push(&mut l);
+                    slices.push(&mut r);
+                });
+            }
+            fet.process(&mut buffer);
+            drop(buffer);
+            l.iter().map(|x| x.abs()).collect::<Vec<f32>>()
+        };
+        set(&mut fet, 0.0);
+        let mut before = run(&mut fet);
+        for _ in 0..40 {
+            before = run(&mut fet);
+        }
+        set(&mut fet, 12.0);
+        let mut samples = vec![before[N - 1]];
+        for _ in 0..3 {
+            samples.extend(run(&mut fet));
+        }
+
+        let largest = samples
+            .windows(2)
+            .fold(0.0_f32, |max, w| max.max((w[1] - w[0]).abs()));
+        assert!(
+            largest <= 0.02 * LEVEL,
+            "step of {largest} at level {LEVEL}"
+        );
     }
 }
