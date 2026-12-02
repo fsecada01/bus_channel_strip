@@ -285,7 +285,8 @@ fn hard_clip(input: f32, threshold: f32) -> f32 {
 fn soft_clip_tanh(input: f32, threshold: f32, softness: f32) -> f32 {
     let knee = threshold * (1.0 - softness * 0.3);
     let level = input.abs();
-    if level <= knee {
+    // NaN passes through: `min` below would turn it into a full-level sample.
+    if level <= knee || level.is_nan() {
         input
     } else {
         let room = (threshold - knee).max(f32::MIN_POSITIVE);
@@ -866,6 +867,7 @@ mod tests {
                 for softness in [0.0_f32, 0.02, 0.3, 0.5, 0.8, 1.0] {
                     let step = 4.0 * threshold / STEPS as f32;
                     let mut previous = apply_clipping(-2.0 * threshold, threshold, softness, mode);
+                    let mut previous_rise = None;
                     for i in 1..=STEPS {
                         let x = -2.0 * threshold + i as f32 * step;
                         let y = apply_clipping(x, threshold, softness, mode);
@@ -877,11 +879,22 @@ mod tests {
                         );
                         assert!(rise >= -1e-6, "falls by {rise} at {at}");
                         assert!(y.abs() <= threshold + 1e-6, "{y} over threshold at {at}");
+                        // Soft mode has no corner either: its slope changes gradually.
+                        if let (ClipMode::Soft, Some(last)) = (mode, previous_rise) {
+                            let bend: f32 = rise - last;
+                            assert!(bend.abs() <= step * 0.05, "corner {bend} at {at}");
+                        }
+                        previous_rise = Some(rise);
                         previous = y;
                     }
                 }
             }
         }
+    }
+
+    #[test]
+    fn test_soft_clip_passes_nan_through() {
+        assert!(soft_clip_tanh(f32::NAN, 1.0, 0.5).is_nan());
     }
 
     #[test]
