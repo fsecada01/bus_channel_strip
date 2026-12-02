@@ -166,6 +166,16 @@ impl SatDryPath {
         }
     }
 
+    /// A plain latency-matched delay, for a parallel dry signal that has no oversampler to
+    /// switch: feed every sample, and call [`Self::end_block`] as for the crossfade.
+    #[inline]
+    pub fn delay(&mut self, x: f32) -> f32 {
+        if self.stale {
+            self.reset();
+        }
+        self.finish(x, Route::Dry, 0.0)
+    }
+
     /// Decide this sample's route. Call **before** [`Self::finish`] and before the oversampler
     /// is fed this sample. `on` is the stage's on/off decision for this sample. Primes `os`
     /// from the ring when the stage comes back from idle.

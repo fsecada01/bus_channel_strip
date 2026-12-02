@@ -61,7 +61,8 @@ Compressor with four selectable models. **Classic** is the Airwindows ButterComp
 |---------------|-----|-------|---------|------|-------|
 | Comp Bypass | `comp_bypass` | on/off | on | — | Bypasses compressor module |
 | Model | `comp_model` | enum | Classic | — | Selects the active compressor. Variants: `Classic`, `Optical`, `VCA`, `1176 FET`. Classic uses the Classic controls, Optical the Optical controls, VCA the VCA controls and 1176 FET the FET controls |
-| SC HP | `comp_sc_hp` | 20–400 | 20 | Hz | Sidechain high-pass corner for the detector, used by the VCA and 1176 FET models only. 20 Hz = effectively off. Skewed range (skew factor -1.5) |
+| SC HP | `comp_sc_hp` | 20–400 | 20 | Hz | Sidechain high-pass corner for the detector, used by the Optical, VCA and 1176 FET models. 20 Hz = effectively off. Skewed range (skew factor -1.5) |
+| Comp Mix | `comp_dry_wet` | 0–1 | 1 | — | All models. Dry/wet blend. 1.0 = fully compressed |
 
 ### Classic model controls
 
@@ -71,7 +72,6 @@ Controls follow the Airwindows parameter convention (0.0–1.0 normalized ranges
 |---------------|-----|-------|---------|------|-------|
 | Compress | `comp_compress` | 0–1 | 0 | — | Classic model only. Compression amount. 0 = no compression, 1 = maximum |
 | Comp Output | `comp_output` | 0–1 | 0.5 | — | Classic model only. Output level. 0.5 = unity gain |
-| Comp Mix | `comp_dry_wet` | 0–1 | 1 | — | Classic model only. Dry/wet blend. 1.0 = fully compressed |
 | Comp Adaptive Env Bypass | `comp_adaptive_env_bypass` | on/off | off | — | New in v2.0. On restores the original fixed envelope follower exactly. Off (default) lets the Classic model's release adapt to the program material. Only affects the Classic model |
 
 ### VCA model controls
