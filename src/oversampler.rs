@@ -60,7 +60,7 @@ const STEEP_HB_BETA: f32 = 9.0;
 
 /// Modified Bessel function of the first kind, order 0.
 /// Series expansion — called at init time only.
-fn bessel_i0(x: f32) -> f32 {
+pub(crate) fn bessel_i0(x: f32) -> f32 {
     let mut sum = 1.0_f32;
     let mut term = 1.0_f32;
     let q = (x * x) * 0.25;
