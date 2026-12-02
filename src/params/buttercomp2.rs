@@ -29,9 +29,8 @@ pub struct ButterComp2Params {
     #[id = "comp_model"]
     pub comp_model: EnumParam<ButterComp2Model>,
 
-    /// Sidechain HP corner (20..400 Hz). Shared across VCA and FET models —
-    /// both use linked peak/RMS detection and benefit equally from removing
-    /// low-frequency energy from the detector path. 20 Hz = effectively off.
+    /// Sidechain HP corner (20..400 Hz) for the Optical, VCA and FET detectors: keeps
+    /// low-frequency energy out of the detector path. 20 Hz = effectively off.
     #[cfg(feature = "buttercomp2")]
     #[id = "comp_sc_hp"]
     pub comp_sc_hp_freq: FloatParam,

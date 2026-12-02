@@ -464,6 +464,8 @@ impl BusChannelStrip {
                     block_smoothed(&self.params.buttercomp2.vca_rel, samples),
                     self.params.buttercomp2.comp_sc_hp_freq.value(),
                 );
+                self.vca_compressor
+                    .set_mix(self.params.buttercomp2.comp_dry_wet.value());
                 self.vca_compressor.process(buffer);
                 self.vca_compressor.get_gain_reduction_db()
             }
@@ -473,6 +475,10 @@ impl BusChannelStrip {
                 let char_v = block_smoothed(&self.params.buttercomp2.opt_char, samples);
                 self.optical_compressor
                     .update_parameters(thresh, speed, char_v);
+                self.optical_compressor
+                    .set_sc_hp(self.params.buttercomp2.comp_sc_hp_freq.value());
+                self.optical_compressor
+                    .set_mix(self.params.buttercomp2.comp_dry_wet.value());
                 self.optical_compressor.process(buffer, thresh);
                 self.optical_compressor.get_gain_reduction_db()
             }
@@ -496,6 +502,8 @@ impl BusChannelStrip {
                     self.params.buttercomp2.fet_auto_release.value(),
                     self.params.buttercomp2.comp_sc_hp_freq.value(),
                 );
+                self.fet_compressor
+                    .set_mix(self.params.buttercomp2.comp_dry_wet.value());
                 self.fet_compressor.process(buffer);
                 self.fet_compressor.get_gain_reduction_db()
             }
@@ -558,6 +566,8 @@ impl BusChannelStrip {
         self.fet_compressor.end_block();
         #[cfg(feature = "buttercomp2")]
         self.vca_compressor.end_block();
+        #[cfg(feature = "buttercomp2")]
+        self.optical_compressor.end_block();
         #[cfg(feature = "haas")]
         self.haas.end_block();
         #[cfg(feature = "sheen")]

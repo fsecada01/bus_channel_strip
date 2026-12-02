@@ -1061,4 +1061,140 @@ mod tests {
             20.0 * (peak / LEVEL).log10()
         );
     }
+
+    /// One compressor model in a running plugin, fed a continuous sine; returns the last block
+    /// as `(input, output)` after the detector has settled.
+    #[cfg(feature = "buttercomp2")]
+    fn run_comp_model(
+        model: crate::buttercomp2::ButterComp2Model,
+        mix: f32,
+        sc_hp_hz: f32,
+        tone_hz: f32,
+    ) -> (Vec<f32>, Vec<f32>) {
+        use nice_plug::prelude::*;
+
+        const SR: f32 = 48_000.0;
+        const BLOCK: usize = 256;
+
+        let mut plugin = BusChannelStrip::default();
+        let config = BufferConfig {
+            sample_rate: SR,
+            min_buffer_size: None,
+            max_buffer_size: BLOCK as u32,
+            process_mode: ProcessMode::Realtime,
+        };
+        let mut ctx = TestContext {
+            transport: Transport::new(SR),
+        };
+        assert!(plugin.initialize(&BusChannelStrip::AUDIO_IO_LAYOUTS[0], &config, &mut ctx));
+        plugin.reset();
+
+        let params = plugin.params.clone();
+        let bc = &params.buttercomp2;
+        let set = |ptr: ParamPtr, plain: f32| {
+            // SAFETY: the pointers come from this plugin's params and outlive the call.
+            unsafe { ptr._internal_set_normalized_value(ptr.preview_normalized(plain)) };
+        };
+        set(bc.comp_model.as_ptr(), model.to_index() as f32);
+        set(bc.comp_bypass.as_ptr(), 0.0);
+        set(bc.comp_dry_wet.as_ptr(), mix);
+        set(bc.comp_sc_hp_freq.as_ptr(), sc_hp_hz);
+        // Every model well into compression for a half-scale tone.
+        set(bc.vca_thresh.as_ptr(), -40.0);
+        set(bc.vca_ratio.as_ptr(), 10.0);
+        set(bc.opt_thresh.as_ptr(), -40.0);
+        set(bc.fet_input_db.as_ptr(), 30.0);
+        set(bc.fet_output_db.as_ptr(), 0.0);
+        for (_, ptr, _) in params.param_map() {
+            // SAFETY: as above.
+            unsafe { ptr._internal_update_smoother(SR, true) };
+        }
+
+        let mut position = 0;
+        let mut last = (Vec::new(), Vec::new());
+        for _ in 0..200 {
+            let input: Vec<f32> = (position..position + BLOCK)
+                .map(|n| 0.5 * (std::f32::consts::TAU * tone_hz * n as f32 / SR).sin())
+                .collect();
+            position += BLOCK;
+            let (mut l, mut r) = (input.clone(), input.clone());
+            run_pultec(&mut l, &mut r, |buf| plugin.process_module_buttercomp(buf));
+            plugin.end_module_block(BLOCK);
+            last = (input, l);
+        }
+        last
+    }
+
+    #[cfg(feature = "buttercomp2")]
+    fn level(x: &[f32]) -> f32 {
+        (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
+    }
+
+    /// `MIX` at 0 plays the signal uncompressed on every model; at half it sits between.
+    #[test]
+    #[cfg(feature = "buttercomp2")]
+    fn test_comp_mix_works_on_every_modern_model() {
+        use crate::buttercomp2::ButterComp2Model::{Fet, Optical, Vca};
+
+        // Four whole cycles per block, so a delayed copy measures the same level.
+        const TONE: f32 = 750.0;
+
+        for model in [Vca, Optical, Fet] {
+            let (input, wet) = run_comp_model(model, 1.0, 20.0, TONE);
+            let (_, dry) = run_comp_model(model, 0.0, 20.0, TONE);
+            let (_, half) = run_comp_model(model, 0.5, 20.0, TONE);
+            let (input, wet, dry, half) = (level(&input), level(&wet), level(&dry), level(&half));
+            assert!(
+                (wet / input - 1.0).abs() > 0.2,
+                "{model:?}: the wet path barely differs, so the test shows nothing ({})",
+                wet / input
+            );
+            assert!(
+                (dry / input - 1.0).abs() < 0.01,
+                "{model:?}: MIX 0 plays at {} of the input",
+                dry / input
+            );
+            assert!(
+                half > wet.min(dry) && half < wet.max(dry),
+                "{model:?}: wet {wet}, half {half}, dry {dry}"
+            );
+        }
+    }
+
+    /// The 1176 runs at its oversampler latency; the dry signal must too, or blending combs.
+    #[test]
+    #[cfg(feature = "buttercomp2")]
+    fn test_fet_dry_signal_is_latency_matched() {
+        use crate::buttercomp2::ButterComp2Model::Fet;
+
+        let latency = crate::oversampler::Oversampler::new_at_factor(4, 1).latency_samples();
+        let (input, dry) = run_comp_model(Fet, 0.0, 20.0, 1000.0);
+        // The tone is continuous across blocks, so compare against its delayed self.
+        let start = 199 * 256;
+        for (i, y) in dry.iter().enumerate() {
+            let n = (start + i) as f32 - latency;
+            let expected = 0.5 * (std::f32::consts::TAU * 1000.0 * n / 48_000.0).sin();
+            assert!(
+                (y - expected).abs() < 0.002,
+                "sample {i}: {y} vs {expected}"
+            );
+        }
+        assert_eq!(input.len(), dry.len());
+    }
+
+    /// `SC HP` keeps low frequencies out of the Optical detector, so they compress less.
+    #[test]
+    #[cfg(feature = "buttercomp2")]
+    fn test_optical_sidechain_high_pass_reduces_low_frequency_compression() {
+        use crate::buttercomp2::ButterComp2Model::Optical;
+
+        let (_, open) = run_comp_model(Optical, 1.0, 20.0, 50.0);
+        let (_, filtered) = run_comp_model(Optical, 1.0, 400.0, 50.0);
+        assert!(
+            level(&filtered) > 1.5 * level(&open),
+            "{} vs {}",
+            level(&filtered),
+            level(&open)
+        );
+    }
 }
