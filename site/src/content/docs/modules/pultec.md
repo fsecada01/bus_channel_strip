@@ -30,11 +30,11 @@ Classic Pultec trick: set LF Boost Freq to **60 Hz**, LF Boost to **8–12 dB**,
 
 | Control | Range | Description |
 |---------|-------|-------------|
-| **HF Boost Freq** | 3–20 kHz | High-frequency boost center. 8–12 kHz for presence and air; 3–5 kHz for upper-mid bite. |
-| **HF Boost** | 0–18 dB | HF boost. The Pultec HF boost is famous for being non-fatiguing at high amounts due to the gentle passive shelf shape. |
+| **HF Boost Freq** | 5–20 kHz | High-frequency boost center. 8–12 kHz for presence and air; 5 kHz for upper-mid bite. |
+| **HF Boost** | 0–10 dB | HF boost. The Pultec HF boost is famous for being non-fatiguing at high amounts due to the gentle passive shelf shape. |
 | **HF Boost BW** | 0.0–1.0 | HF boost bandwidth. Low = wide, shelf-like. High = narrow, bell-shaped. |
-| **HF Cut Freq** | 5–25 kHz | HF shelving cut center. |
-| **HF Cut** | 0–18 dB | HF shelf cut amount. |
+| **HF Cut Freq** | 5–20 kHz | HF shelving cut center. |
+| **HF Cut** | 0–8 dB | HF shelf cut amount. |
 
 ### Saturation
 

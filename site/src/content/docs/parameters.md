@@ -12,7 +12,7 @@ Parameter IDs are written into every DAW session file and preset. The display na
 This page lists every parameter ID the plugin defines (162 in total). The ranges, defaults, units, skews and smoothing styles below are taken from the definitions in `src/params/`. "Skewed range" means a non-linear fader curve, and a negative skew factor gives the low end of the range more fader travel.
 
 :::note[Default state]
-A fresh instance passes audio through unchanged. Every slot module (API5500, ButterComp2, Pultec, Dynamic EQ, Transformer, Haas and Punch) starts bypassed, so each `*_bypass` parameter defaults to on. Sheen is the exception: it is pinned at the master end and starts engaged (its bypass defaults to off).
+A fresh instance starts with every slot module bypassed: `eq_bypass`, `comp_bypass`, `pultec_bypass`, `dyneq_bypass`, `transformer_bypass`, `haas_bypass` and `punch_bypass` default to on. Sheen is pinned at the master end and starts engaged (`sheen_bypass` defaults to off), so a fresh instance still colours the audio. Turn on `sheen_bypass` to leave the signal to the slot modules, or `global_bypass` to bypass everything.
 :::
 
 ---
@@ -23,7 +23,7 @@ A fresh instance passes audio through unchanged. Every slot module (API5500, But
 |---------------|-----|-------|---------|------|-------|
 | Gain | `gain` | -30 to +30 | 0 | dB | Master output gain. Stored as linear, displayed as dB. Logarithmic smoothing (50 ms) |
 | Bypass | `global_bypass` | on/off | off | — | Passes audio through without running any module, Sheen included. The latency already reported to the host is kept, so engaging bypass does not shift timing |
-| Auto Gain | `global_auto_gain` | on/off | off | — | Measures the input RMS before the chain, then applies a smoothed gain correction after the last module to match it. The correction is limited to about ±18 dB and is applied before the master Gain |
+| Auto Gain | `global_auto_gain` | on/off | off | — | Measures the RMS level before the chain and again after the slot modules, then applies a smoothed gain correction to match them. Sheen sits after the second measurement, so its lift is not compensated away. The correction is limited to about ±18 dB and is applied after Sheen, before the master Gain |
 
 ---
 
@@ -96,7 +96,7 @@ Controls follow the Airwindows parameter convention (0.0–1.0 normalized ranges
 |---------------|-----|-------|---------|------|-------|
 | FET Input | `comp_fet_input` | -20 to +40 | 0 | dB | 1176 FET model only. Input drive into the compressor. Linear smoothing (5 ms) |
 | FET Output | `comp_fet_output` | -20 to +20 | 0 | dB | 1176 FET model only. Output make-up level. Linear smoothing (5 ms) |
-| FET Attack | `comp_fet_atk` | 0.02–0.8 | 0.2 | ms | 1176 FET model only. Attack time. Skewed range (skew factor -2). Linear smoothing (5 ms) |
+| FET Attack | `comp_fet_atk` | 0.02–0.8 | 0.2 | ms | 1176 FET model only. Attack time. Skewed range (skew factor -2). Linear smoothing (5 ms). Ignored when FET Ratio is `ALL`, which uses a fixed 0.02 ms attack |
 | FET Release | `comp_fet_rel` | 50–1100 | 250 | ms | 1176 FET model only. Release time. Skewed range (skew factor -2). Linear smoothing (5 ms) |
 | FET Ratio | `comp_fet_ratio` | enum | 4:1 | — | 1176 FET model only. Variants: `4:1`, `8:1`, `12:1`, `20:1`, `ALL`. `ALL` is the all-buttons-in mode: the gain computer runs at 20:1 with a separate gain-reduction cap |
 | FET Auto Release | `comp_fet_auto` | on/off | off | — | 1176 FET model only. When on, the release time scales with the current gain-reduction depth (about 40 ms to 1100 ms) instead of following the Release control. ALL ratio mode uses its own release blend |
@@ -292,19 +292,21 @@ Sheen is a five-stage polish coat pinned at the master end of the chain (after t
 
 Requires the `sheen` feature flag.
 
+Sheen controls are read once per audio block and are not smoothed.
+
 | Parameter Name | ID | Range | Default | Unit | Notes |
 |---------------|-----|-------|---------|------|-------|
 | Sheen Bypass | `sheen_bypass` | on/off | off | — | Master Sheen bypass. Off = Sheen engaged (the default) |
-| Sheen Body | `sheen_body_db` | -2 to +3 | 1 | dB | BODY stage: low shelf at 100 Hz (Q 0.707). Linear smoothing (5 ms) |
+| Sheen Body | `sheen_body_db` | -2 to +3 | 1 | dB | BODY stage: low shelf at 100 Hz (Q 0.707) |
 | Sheen Body Bypass | `sheen_body_bypass` | on/off | off | — | Bypasses the BODY stage |
-| Sheen Presence | `sheen_presence_db` | -3 to +3 | 0 | dB | PRESENCE stage: peak at 3 kHz (Q 1.0). Transparent at the default. Linear smoothing (5 ms) |
+| Sheen Presence | `sheen_presence_db` | -3 to +3 | 0 | dB | PRESENCE stage: peak at 3 kHz (Q 1.0). Transparent at the default |
 | Sheen Presence Bypass | `sheen_presence_bypass` | on/off | off | — | Bypasses the PRESENCE stage |
-| Sheen Air | `sheen_air_db` | 0–4 | 1.8 | dB | AIR stage: high shelf at 14 kHz (Q 0.5). Linear smoothing (5 ms) |
+| Sheen Air | `sheen_air_db` | 0–4 | 1.8 | dB | AIR stage: high shelf at 14 kHz (Q 0.5) |
 | Sheen Air Bypass | `sheen_air_bypass` | on/off | off | — | Bypasses the AIR stage |
-| Sheen Warmth | `sheen_warmth` | 0–1 | 0.2 | — | WARMTH stage: wet/dry amount of an Inflator-style polynomial saturator, run oversampled. Linear smoothing (5 ms) |
+| Sheen Warmth | `sheen_warmth` | 0–1 | 0.2 | — | WARMTH stage: wet/dry amount of an Inflator-style polynomial saturator, run oversampled |
 | Sheen Warmth Bypass | `sheen_warmth_bypass` | on/off | off | — | Bypasses the WARMTH stage |
 | Sheen Warmth Tape Mode | `sheen_warmth_tape_mode` | on/off | off | — | New in v2.0. Opt-in "tape" hysteresis sub-mode for WARMTH |
-| Sheen Width | `sheen_width` | 0–1 | 0.5 | — | WIDTH stage: side-channel-only M/S processing (side high-passed at 150 Hz, shelf at 500 Hz). Linear smoothing (5 ms) |
+| Sheen Width | `sheen_width` | 0–1 | 0.5 | — | WIDTH stage: side-channel-only M/S processing (side high-passed at 150 Hz, shelf at 500 Hz) |
 | Sheen Width Bypass | `sheen_width_bypass` | on/off | off | — | Bypasses the WIDTH stage |
 
 ---
