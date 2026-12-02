@@ -105,6 +105,14 @@ mod styles;
 #[cfg(feature = "gui")]
 mod ui_assets;
 
+/// Value of a smoothed parameter that is read once per block. Advances the smoother by the whole
+/// block: `next()` moves a single sample, so calling it per block stretched a 5 ms ramp over about
+/// 240 blocks.
+#[inline]
+fn block_smoothed(param: &FloatParam, samples: usize) -> f32 {
+    param.smoothed.next_step(samples.max(1) as u32)
+}
+
 /// Compute RMS across all channels from a slice-of-slices buffer view.
 /// Allocation-free; safe to call on the audio thread.
 fn rms_linear(channels: &[&mut [f32]]) -> f32 {
@@ -418,6 +426,7 @@ impl BusChannelStrip {
                 .store(0.0_f32.to_bits(), Ordering::Relaxed);
             return;
         }
+        let samples = buffer.samples();
         let gr_db = match self.params.buttercomp2.comp_model.value() {
             ButterComp2Model::Classic => {
                 self.compressor.update_parameters(
@@ -431,19 +440,19 @@ impl BusChannelStrip {
             }
             ButterComp2Model::Vca => {
                 self.vca_compressor.update_parameters(
-                    self.params.buttercomp2.vca_thresh.smoothed.next(),
-                    self.params.buttercomp2.vca_ratio.smoothed.next(),
-                    self.params.buttercomp2.vca_atk.smoothed.next(),
-                    self.params.buttercomp2.vca_rel.smoothed.next(),
+                    block_smoothed(&self.params.buttercomp2.vca_thresh, samples),
+                    block_smoothed(&self.params.buttercomp2.vca_ratio, samples),
+                    block_smoothed(&self.params.buttercomp2.vca_atk, samples),
+                    block_smoothed(&self.params.buttercomp2.vca_rel, samples),
                     self.params.buttercomp2.comp_sc_hp_freq.value(),
                 );
                 self.vca_compressor.process(buffer);
                 self.vca_compressor.get_gain_reduction_db()
             }
             ButterComp2Model::Optical => {
-                let thresh = self.params.buttercomp2.opt_thresh.smoothed.next();
-                let speed = self.params.buttercomp2.opt_speed.smoothed.next();
-                let char_v = self.params.buttercomp2.opt_char.smoothed.next();
+                let thresh = block_smoothed(&self.params.buttercomp2.opt_thresh, samples);
+                let speed = block_smoothed(&self.params.buttercomp2.opt_speed, samples);
+                let char_v = block_smoothed(&self.params.buttercomp2.opt_char, samples);
                 self.optical_compressor
                     .update_parameters(thresh, speed, char_v);
                 self.optical_compressor.process(buffer, thresh);
@@ -451,10 +460,10 @@ impl BusChannelStrip {
             }
             ButterComp2Model::Fet => {
                 self.fet_compressor.update_parameters(
-                    self.params.buttercomp2.fet_input_db.smoothed.next(),
-                    self.params.buttercomp2.fet_output_db.smoothed.next(),
-                    self.params.buttercomp2.fet_attack_ms.smoothed.next(),
-                    self.params.buttercomp2.fet_release_ms.smoothed.next(),
+                    block_smoothed(&self.params.buttercomp2.fet_input_db, samples),
+                    block_smoothed(&self.params.buttercomp2.fet_output_db, samples),
+                    block_smoothed(&self.params.buttercomp2.fet_attack_ms, samples),
+                    block_smoothed(&self.params.buttercomp2.fet_release_ms, samples),
                     self.params.buttercomp2.fet_ratio.value(),
                     self.params.buttercomp2.fet_auto_release.value(),
                     self.params.buttercomp2.comp_sc_hp_freq.value(),
@@ -839,15 +848,16 @@ impl BusChannelStrip {
 
     #[cfg(feature = "haas")]
     fn process_module_haas(&mut self, buffer: &mut Buffer) {
-        let mid_gain = util::db_to_gain(self.params.haas.haas_mid_gain.smoothed.next());
-        let side_gain = util::db_to_gain(self.params.haas.haas_side_gain.smoothed.next());
+        let samples = buffer.samples();
+        let mid_gain = util::db_to_gain(block_smoothed(&self.params.haas.haas_mid_gain, samples));
+        let side_gain = util::db_to_gain(block_smoothed(&self.params.haas.haas_side_gain, samples));
         self.haas.update_parameters(
             mid_gain,
             side_gain,
-            self.params.haas.haas_comb_depth.smoothed.next(),
+            block_smoothed(&self.params.haas.haas_comb_depth, samples),
             self.params.haas.haas_comb_time.value(),
             self.params.haas.haas_comb_mode.value(),
-            self.params.haas.haas_mix.smoothed.next(),
+            block_smoothed(&self.params.haas.haas_mix, samples),
         );
         if !self.params.haas.haas_bypass.value() {
             self.haas.process(buffer);
