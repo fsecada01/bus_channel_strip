@@ -28,6 +28,32 @@ const SC_HP_OFF_HZ: f32 = 20.0;
 /// predictable; higher Q would ring and make attack timing unpredictable.
 const SC_HP_Q: f32 = 0.707;
 
+/// Retune a stereo pair of detector high-pass filters, only when the frequency moved.
+/// `update_coefficients` keeps the filter state, so knob moves don't click.
+fn set_sc_hp_coefficients(
+    left: &mut DirectForm1<f32>,
+    right: &mut DirectForm1<f32>,
+    cached_hz: &mut f32,
+    hz: f32,
+    sample_rate: f32,
+) {
+    if !cached_hz.is_nan() && (hz - *cached_hz).abs() <= 0.1 {
+        return;
+    }
+    *cached_hz = hz;
+    let hz = hz.clamp(SC_HP_OFF_HZ, 800.0);
+    if let Ok(c) = biquad_coeffs(Type::HighPass, sample_rate, hz, SC_HP_Q) {
+        left.update_coefficients(c);
+        right.update_coefficients(c);
+    }
+}
+
+/// Parallel blend of the unprocessed and compressed signal. Exactly `wet` at `mix` = 1.
+#[inline]
+fn blend(dry: f32, wet: f32, mix: f32) -> f32 {
+    wet * mix + dry * (1.0 - mix)
+}
+
 // ============================================================================
 // ButterComp2 Model Enum
 // ============================================================================
@@ -139,6 +165,11 @@ pub struct FetCompressor {
     // switching the ratio never splices two signals a few samples apart.
     sat_dry_l: SatDryPath,
     sat_dry_r: SatDryPath,
+    // `MIX`, and the plugin input delayed by the same latency for it to blend with.
+    mix: f32,
+    mix_ramp: BlockRamp,
+    mix_dry_l: SatDryPath,
+    mix_dry_r: SatDryPath,
 }
 
 impl FetCompressor {
@@ -175,6 +206,10 @@ impl FetCompressor {
             sat_os_r: Oversampler::new_at_factor(os_factor, 1),
             sat_dry_l: SatDryPath::for_factor(sample_rate, os_factor),
             sat_dry_r: SatDryPath::for_factor(sample_rate, os_factor),
+            mix: 1.0,
+            mix_ramp: BlockRamp::default(),
+            mix_dry_l: SatDryPath::for_factor(sample_rate, os_factor),
+            mix_dry_r: SatDryPath::for_factor(sample_rate, os_factor),
         };
         s.recompute_coefficients(0.2, 250.0, false);
         s
@@ -223,18 +258,18 @@ impl FetCompressor {
         }
         self.cached_ratio = ratio;
 
-        // SC HP coefficient update — only on frequency change. update_coefficients()
-        // preserves filter state so knob moves don't click.
-        let hp_changed =
-            self.cached_sc_hp_hz.is_nan() || (sc_hp_hz - self.cached_sc_hp_hz).abs() > 0.1;
-        if hp_changed {
-            self.cached_sc_hp_hz = sc_hp_hz;
-            let hz = sc_hp_hz.clamp(SC_HP_OFF_HZ, 800.0);
-            if let Ok(c) = biquad_coeffs(Type::HighPass, self.sample_rate, hz, SC_HP_Q) {
-                self.sc_hp_l.update_coefficients(c);
-                self.sc_hp_r.update_coefficients(c);
-            }
-        }
+        set_sc_hp_coefficients(
+            &mut self.sc_hp_l,
+            &mut self.sc_hp_r,
+            &mut self.cached_sc_hp_hz,
+            sc_hp_hz,
+            self.sample_rate,
+        );
+    }
+
+    /// 0 plays the unprocessed signal (at this model's latency), 1 the compressed one.
+    pub fn set_mix(&mut self, mix: f32) {
+        self.mix = mix.clamp(0.0, 1.0);
     }
 
     /// Reset all envelope state. May be called from the audio thread (no allocation).
@@ -248,6 +283,9 @@ impl FetCompressor {
         self.sat_os_r.reset();
         self.sat_dry_l.reset();
         self.sat_dry_r.reset();
+        self.mix_ramp.reset();
+        self.mix_dry_l.reset();
+        self.mix_dry_r.reset();
     }
 
     /// Per-block bookkeeping, called by the host once per processed block whether or not this
@@ -257,6 +295,9 @@ impl FetCompressor {
     pub fn end_block(&mut self) {
         self.sat_dry_l.end_block();
         self.sat_dry_r.end_block();
+        self.mix_dry_l.end_block();
+        self.mix_dry_r.end_block();
+        self.mix_ramp.end_block();
         self.input_ramp.end_block();
         self.output_ramp.end_block();
     }
@@ -437,6 +478,7 @@ impl FetCompressor {
         let samples = buffer.samples();
         self.input_ramp.begin(self.input_gain_linear, samples);
         self.output_ramp.begin(self.output_gain_linear, samples);
+        self.mix_ramp.begin(self.mix, samples);
         for mut frame in buffer.iter_samples() {
             let mut iter = frame.iter_mut();
             // SAFETY: Stereo bus — 2 channels guaranteed by plugin layout declaration.
@@ -451,14 +493,19 @@ impl FetCompressor {
                 } else {
                     -20.0 * input_gain.log10()
                 };
+                let mix = self.mix_ramp.advance();
+                // Fed every sample so it is current whenever `MIX` moves off 1.
+                let dry_l = self.mix_dry_l.delay(*l);
+                let dry_r = self.mix_dry_r.delay(*r);
                 let (out_l, out_r) =
                     self.process_sample_with(*l, *r, input_gain, output_gain, threshold);
-                *l = out_l;
-                *r = out_r;
+                *l = blend(dry_l, out_l, mix);
+                *r = blend(dry_r, out_r, mix);
             }
         }
         self.input_ramp.finish();
         self.output_ramp.finish();
+        self.mix_ramp.finish();
     }
 }
 
@@ -507,6 +554,8 @@ pub struct VcaCompressor {
     sc_hp_l: DirectForm1<f32>,
     sc_hp_r: DirectForm1<f32>,
     cached_sc_hp_hz: f32,
+    mix: f32,
+    mix_ramp: BlockRamp,
 }
 
 impl VcaCompressor {
@@ -530,6 +579,8 @@ impl VcaCompressor {
             sc_hp_l: DirectForm1::<f32>::new(flat_hp),
             sc_hp_r: DirectForm1::<f32>::new(flat_hp),
             cached_sc_hp_hz: f32::NAN,
+            mix: 1.0,
+            mix_ramp: BlockRamp::default(),
         };
         s.recompute_coefficients(10.0, 100.0);
         s
@@ -568,16 +619,18 @@ impl VcaCompressor {
             self.recompute_coefficients(atk_ms, rel_ms);
         }
 
-        let hp_changed =
-            self.cached_sc_hp_hz.is_nan() || (sc_hp_hz - self.cached_sc_hp_hz).abs() > 0.1;
-        if hp_changed {
-            self.cached_sc_hp_hz = sc_hp_hz;
-            let hz = sc_hp_hz.clamp(SC_HP_OFF_HZ, 800.0);
-            if let Ok(c) = biquad_coeffs(Type::HighPass, self.sample_rate, hz, SC_HP_Q) {
-                self.sc_hp_l.update_coefficients(c);
-                self.sc_hp_r.update_coefficients(c);
-            }
-        }
+        set_sc_hp_coefficients(
+            &mut self.sc_hp_l,
+            &mut self.sc_hp_r,
+            &mut self.cached_sc_hp_hz,
+            sc_hp_hz,
+            self.sample_rate,
+        );
+    }
+
+    /// 0 plays the unprocessed signal, 1 the compressed one.
+    pub fn set_mix(&mut self, mix: f32) {
+        self.mix = mix.clamp(0.0, 1.0);
     }
 
     /// Process one stereo sample pair with linked RMS detection.
@@ -646,25 +699,29 @@ impl VcaCompressor {
         let samples = buffer.samples();
         self.thresh_ramp.begin(self.cached_thresh, samples);
         self.slope_ramp.begin(1.0 / self.cached_ratio, samples);
+        self.mix_ramp.begin(self.mix, samples);
         for mut frame in buffer.iter_samples() {
             let mut iter = frame.iter_mut();
             // SAFETY: Stereo bus — 2 channels guaranteed by plugin layout declaration.
             if let (Some(l), Some(r)) = (iter.next(), iter.next()) {
                 let thresh = self.thresh_ramp.advance();
                 let slope = self.slope_ramp.advance();
+                let mix = self.mix_ramp.advance();
                 let (out_l, out_r) = self.process_sample_with(*l, *r, thresh, slope);
-                *l = out_l;
-                *r = out_r;
+                *l = blend(*l, out_l, mix);
+                *r = blend(*r, out_r, mix);
             }
         }
         self.thresh_ramp.finish();
         self.slope_ramp.finish();
+        self.mix_ramp.finish();
     }
 
     /// Call once at the end of every plugin block, whether or not `process` ran.
     pub fn end_block(&mut self) {
         self.thresh_ramp.end_block();
         self.slope_ramp.end_block();
+        self.mix_ramp.end_block();
     }
 
     /// False if `process` did not run in the previous block.
@@ -678,6 +735,7 @@ impl VcaCompressor {
         self.rms_sq = 0.0;
         self.thresh_ramp.reset();
         self.slope_ramp.reset();
+        self.mix_ramp.reset();
     }
 
     /// Current gain reduction in dB, normalized to the shared meter convention
@@ -743,10 +801,20 @@ pub struct OpticalCompressor {
     cached_thresh: f32,
     cached_speed: f32,
     cached_char: f32,
+    // Detection-path high-pass. Off at the minimum frequency, where the detector hears the
+    // input itself, as it did before this model had the control.
+    sc_hp_l: DirectForm1<f32>,
+    sc_hp_r: DirectForm1<f32>,
+    cached_sc_hp_hz: f32,
+    sc_hp_on: bool,
+    mix: f32,
+    mix_ramp: BlockRamp,
 }
 
 impl OpticalCompressor {
     pub fn new(sample_rate: f32) -> Self {
+        let flat_hp = biquad_coeffs(Type::HighPass, sample_rate, SC_HP_OFF_HZ, SC_HP_Q)
+            .expect("20 Hz HP at any sample rate is always valid");
         let mut s = Self {
             sample_rate,
             env_fast_l: 0.0,
@@ -767,6 +835,12 @@ impl OpticalCompressor {
             cached_thresh: f32::NAN,
             cached_speed: f32::NAN,
             cached_char: f32::NAN,
+            sc_hp_l: DirectForm1::<f32>::new(flat_hp),
+            sc_hp_r: DirectForm1::<f32>::new(flat_hp),
+            cached_sc_hp_hz: f32::NAN,
+            sc_hp_on: false,
+            mix: 1.0,
+            mix_ramp: BlockRamp::default(),
         };
         s.recompute_coefficients(0.5, 0.5);
         s
@@ -809,6 +883,28 @@ impl OpticalCompressor {
         }
     }
 
+    /// Corner of the detector high-pass; at its minimum it is off.
+    pub fn set_sc_hp(&mut self, hz: f32) {
+        self.sc_hp_on = hz > SC_HP_OFF_HZ + 0.1;
+        set_sc_hp_coefficients(
+            &mut self.sc_hp_l,
+            &mut self.sc_hp_r,
+            &mut self.cached_sc_hp_hz,
+            hz,
+            self.sample_rate,
+        );
+    }
+
+    /// 0 plays the unprocessed signal, 1 the compressed one.
+    pub fn set_mix(&mut self, mix: f32) {
+        self.mix = mix.clamp(0.0, 1.0);
+    }
+
+    /// Call once at the end of every plugin block, whether or not `process` ran.
+    pub fn end_block(&mut self) {
+        self.mix_ramp.end_block();
+    }
+
     /// Compute log-law shaped gain reduction (in dB, positive = amount of GR to apply).
     ///
     /// Uses a soft-knee around `thresh_db` then applies a non-linear log curve to
@@ -837,19 +933,22 @@ impl OpticalCompressor {
     /// Single-channel processing kernel — takes and returns state by value to avoid
     /// borrow checker conflicts when calling from `process_sample`.
     ///
+    /// The level is read from `det`; the gain is applied to `x`.
+    ///
     /// Returns `(output_sample, new_env_fast, new_env_slow, new_peak_hold)`.
     #[inline]
     #[allow(clippy::too_many_arguments)]
     fn process_sample_channel(
         &self,
         x: f32,
+        det: f32,
         env_fast: f32,
         env_slow: f32,
         peak_hold: f32,
         thresh_db: f32,
     ) -> (f32, f32, f32, f32) {
         // Stage 1 — Peak pre-filter (smooth peak tracking to reduce inter-sample clicks).
-        let x_abs = x.abs() + OPT_DENORM_GUARD;
+        let x_abs = det.abs() + OPT_DENORM_GUARD;
         let x_db_raw = 20.0 * x_abs.log10();
         let x_db = x_db_raw.max(OPT_MIN_LEVEL_DB);
         let new_peak = if x_db > peak_hold {
@@ -896,8 +995,17 @@ impl OpticalCompressor {
     /// No allocation, no locking, no panics — safe for the audio thread.
     #[inline]
     pub fn process_sample(&mut self, in_l: f32, in_r: f32, thresh_db: f32) -> (f32, f32) {
+        // Run even when off, so the filters are settled when `SC HP` is turned up.
+        let hp_l = self.sc_hp_l.run(in_l);
+        let hp_r = self.sc_hp_r.run(in_r);
+        let (det_l, det_r) = if self.sc_hp_on {
+            (hp_l, hp_r)
+        } else {
+            (in_l, in_r)
+        };
         let (out_l, ef_l, es_l, ph_l) = self.process_sample_channel(
             in_l,
+            det_l,
             self.env_fast_l,
             self.env_slow_l,
             self.peak_hold_l,
@@ -905,6 +1013,7 @@ impl OpticalCompressor {
         );
         let (out_r, ef_r, es_r, ph_r) = self.process_sample_channel(
             in_r,
+            det_r,
             self.env_fast_r,
             self.env_slow_r,
             self.peak_hold_r,
@@ -925,15 +1034,18 @@ impl OpticalCompressor {
     /// Caller must ensure the buffer has exactly 2 channels (guaranteed by the plugin's
     /// `AUDIO_IO_LAYOUTS` declaration which specifies a stereo main output).
     pub fn process(&mut self, buffer: &mut Buffer, thresh_db: f32) {
+        self.mix_ramp.begin(self.mix, buffer.samples());
         for mut frame in buffer.iter_samples() {
             let mut iter = frame.iter_mut();
             // SAFETY: Stereo bus — 2 channels guaranteed by plugin layout declaration.
             if let (Some(l), Some(r)) = (iter.next(), iter.next()) {
+                let mix = self.mix_ramp.advance();
                 let (out_l, out_r) = self.process_sample(*l, *r, thresh_db);
-                *l = out_l;
-                *r = out_r;
+                *l = blend(*l, out_l, mix);
+                *r = blend(*r, out_r, mix);
             }
         }
+        self.mix_ramp.finish();
     }
 
     /// Reset all envelope and pre-filter state. Safe to call from audio thread.
@@ -944,6 +1056,7 @@ impl OpticalCompressor {
         self.env_slow_r = 0.0;
         self.peak_hold_l = OPT_MIN_LEVEL_DB;
         self.peak_hold_r = OPT_MIN_LEVEL_DB;
+        self.mix_ramp.reset();
     }
 
     /// Current gain reduction in dB, normalized to the shared meter convention

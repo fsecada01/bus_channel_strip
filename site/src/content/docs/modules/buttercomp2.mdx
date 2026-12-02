@@ -1,6 +1,6 @@
 ---
 title: ButterComp2
-description: Four-model compression system — Classic Airwindows bipolar glue, VCA, Optical, and FET character. Parallel Dry/Wet blend on Classic.
+description: Four-model compression system — Classic Airwindows bipolar glue, VCA, Optical, and FET character. Parallel dry/wet blend on every model.
 ---
 
 import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
@@ -11,8 +11,8 @@ ButterComp2 offers four distinct compression models in a single module. Each mod
 
 Select the model from the dropdown at the top of the module panel. The controls below the selector update to match the chosen model.
 
-<Aside type="caution" title="Knobs that have no effect yet">
-The VCA, Optical and FET cards show a **MIX** knob, and the Classic and Optical cards show an **SC HP** knob. These knobs do not change the sound on those models.
+<Aside type="caution" title="A knob that has no effect yet">
+The Classic card shows an **SC HP** knob. It does not change the sound on that model.
 </Aside>
 
 ---
@@ -103,6 +103,7 @@ Voltage-controlled amplifier compression with RMS detection and a 6 dB soft knee
 | **Attack** | 0.1 – 100 ms | Time for gain reduction to engage. Longer values let more of the transient through. |
 | **Release** | 10 – 1000 ms | Time for gain reduction to recover. |
 | **SC HP** | 20 – 400 Hz | High-pass on the detector, so low end drives less compression. 20 Hz is effectively off. |
+| **MIX** | 0.0 – 1.0 | Parallel blend. `0.0` = fully dry, `1.0` = fully compressed. |
 
 ### Quick-Start Settings
 
@@ -154,6 +155,8 @@ The Character control sets how much program memory the optical element has and h
 | **Threshold** | -60 – 0 dB | Level at which gain reduction begins. |
 | **Speed** | 0 – 100 % | Higher is faster: attack sweeps from about 50 ms to 3 ms and release from about 3 s to 80 ms. |
 | **Character %** | 0 – 100 % | Higher gives more program memory and a tighter knee (12 dB down to 3 dB). |
+| **SC HP** | 20 – 400 Hz | High-pass on the detector, so low end drives less compression. 20 Hz is off. |
+| **MIX** | 0.0 – 1.0 | Parallel blend. `0.0` = fully dry, `1.0` = fully compressed. |
 
 ### Quick-Start Settings
 
@@ -204,6 +207,7 @@ Field-effect transistor compression is associated with fast, aggressive, forward
 | **Release** | 50 – 1100 ms | Recovery time when Auto Release is off. In ALL mode it is always used, blended with a fixed fast release. |
 | **Auto Release** | Toggle | Scales the release time with the current depth of gain reduction. No effect when Ratio is ALL. |
 | **SC HP** | 20 – 400 Hz | High-pass on the detector. 20 Hz is effectively off. |
+| **MIX** | 0.0 – 1.0 | Parallel blend. `0.0` = fully dry, `1.0` = fully compressed. |
 
 ### Quick-Start Settings
 
@@ -250,7 +254,7 @@ Field-effect transistor compression is associated with fast, aggressive, forward
 
 ## NY-Style Parallel Compression
 
-The **Dry/Wet** control on the **Classic** model implements parallel compression directly in the module — no aux routing required. The compressed signal is mixed beneath the dry signal, bringing up room ambience, sustain, and low-level detail without affecting transient attack, which comes through on the dry path. VCA, Optical and FET have no parallel blend.
+Every model has a parallel blend built into the module — no aux routing required. It is **Dry/Wet** on Classic and **MIX** on VCA, Optical and FET: one setting, which carries over when you change model. The compressed signal is mixed beneath the dry signal, bringing up room ambience, sustain, and low-level detail without affecting transient attack, which comes through on the dry path. On the FET the dry signal is delayed by the model's own latency, so blending does not comb filter.
 
 <Aside type="tip" title="Finding the Blend Point">
 Start Dry/Wet at **0.25** and slowly increase while listening to the subtle space between main elements — room reverb tails, string noise, breathing. Stop when you hear those details "fill in." For drum buses this is typically 0.30–0.50. For mix buses, 0.50–0.75. For sources you want fully processed, run Dry/Wet at 1.0 and adjust Compress directly.
