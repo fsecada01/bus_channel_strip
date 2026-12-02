@@ -51,10 +51,10 @@ The default is **8× oversampling**. Drop to 4× to save CPU, or use 16× for cr
     ```
     knee = thresh × (1 − 0.3 × Soft)
     |x| < knee:  y = x
-    otherwise:   y = tanh(d × x / thresh) / tanh(d) × thresh,  d = 1 + 2 × Soft
+    otherwise:   |y| = knee + room × tanh((|x| − knee) / room),  room = thresh − knee
     ```
 
-    Passes audio unchanged below the knee and applies a tanh curve above it. The plugin's default mode.
+    Passes audio unchanged below the knee and bends towards the threshold above it, with no step or corner at the knee. The plugin's default mode.
   </TabItem>
   <TabItem label="Cubic">
     Polynomial soft knee. Its knee starts lower than Soft mode's (75% of the threshold against 85% at the default).
