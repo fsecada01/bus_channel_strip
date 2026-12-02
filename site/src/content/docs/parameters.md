@@ -21,7 +21,7 @@ A fresh instance starts with every slot module bypassed: `eq_bypass`, `comp_bypa
 
 | Parameter Name | ID | Range | Default | Unit | Notes |
 |---------------|-----|-------|---------|------|-------|
-| Input Gain | `input_gain` | -30 to +30 | 0 | dB | Trim ahead of the first module (the `IN` strip). Stored as linear, displayed as dB. Logarithmic smoothing (50 ms). Presets saved without it load at 0 dB |
+| Input Gain | `input_gain` | -30 to +30 | 0 | dB | Trim ahead of the first module (the `IN` strip). Stored as linear, displayed as dB. Logarithmic smoothing (50 ms). Sessions and presets saved without it load at 0 dB. Auto Gain corrects by at most about ±18 dB, so a larger trim is only partly compensated |
 | Gain | `gain` | -30 to +30 | 0 | dB | Master output gain, the last stage of the chain (the `OUT` strip). Stored as linear, displayed as dB. Logarithmic smoothing (50 ms) |
 | Bypass | `global_bypass` | on/off | off | — | Passes audio through without running any module, Sheen included, and without Input Gain or Gain. The latency reported to the host (Pultec linear phase, Punch) is held. The saturation oversampler delay is not reported and not held, so toggling bypass moves the signal by that much: about 16.5 samples (11 from 88.2 kHz up) each for Sheen, an engaged Pultec and an engaged 1176 FET compressor, and twice that for an engaged Transformer. With default settings only Sheen contributes |
 | Auto Gain | `global_auto_gain` | on/off | off | — | Measures the RMS level before Input Gain and again after the slot modules, then applies a smoothed gain correction to match them. Sheen sits after the second measurement, so its lift is not compensated away. The correction is limited to about ±18 dB and is applied after Sheen, before the master Gain |

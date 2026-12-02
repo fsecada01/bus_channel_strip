@@ -9,7 +9,7 @@ For full release notes, binaries, and platform-specific archives, see the [GitHu
 
 ## Unreleased
 
-- **Input gain.** A new `input_gain` trim (-30 to +30 dB, default 0) ahead of the first module. Auto Gain takes its reference before the trim. Existing sessions and presets load it at 0 dB.
+- **Input gain.** A new `input_gain` trim (-30 to +30 dB, default 0) ahead of the first module. Auto Gain takes its reference before the trim. Existing sessions and presets load it at 0 dB. With Auto Gain on, a trim beyond about 18 dB is only partly compensated.
 - **`IN` and `OUT` strips.** Fixed gain strips at the two ends of the rack. The `MASTER` fader has left the header and is now the `OUT` strip; its parameter is unchanged.
 
 ---

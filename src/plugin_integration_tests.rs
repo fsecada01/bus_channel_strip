@@ -1228,23 +1228,53 @@ mod tests {
         assert_eq!(input, output);
     }
 
-    /// A trim turned down during global bypass must not play at its old level on return.
+    /// A gain turned down during global bypass must not play at its old level on return.
     #[test]
-    fn test_input_gain_returns_from_global_bypass_at_the_current_value() {
-        let state = format!(r#"{EMPTY_CHAIN}, "input_gain": {{"f32": {}}}"#, db(24.0));
-        let mut rig = Rig::new(&state);
-        rig.run(4);
-        rig.set("global_bypass", 1.0);
-        rig.run(4);
-        rig.set("input_gain", 1.0);
-        rig.run(4);
-        rig.set("global_bypass", 0.0);
-        let (input, output) = rig.block();
-        assert!(
-            peak(&output) <= peak(&input) * 1.001,
-            "{} from {}",
-            peak(&output),
-            peak(&input)
-        );
+    fn test_gains_return_from_global_bypass_at_the_current_value() {
+        for id in ["input_gain", "gain"] {
+            let state = format!(r#"{EMPTY_CHAIN}, "{id}": {{"f32": {}}}"#, db(24.0));
+            let mut rig = Rig::new(&state);
+            rig.run(4);
+            rig.set("global_bypass", 1.0);
+            rig.run(4);
+            rig.set(id, 1.0);
+            rig.run(4);
+            rig.set("global_bypass", 0.0);
+            let (input, output) = rig.block();
+            assert!(
+                peak(&output) <= peak(&input) * 1.001,
+                "{id}: {} from {}",
+                peak(&output),
+                peak(&input)
+            );
+        }
+    }
+
+    /// Host sessions and presets saved before `input_gain` existed must load it at 0 dB, not
+    /// keep whatever is dialed in.
+    #[test]
+    fn test_state_without_input_gain_loads_it_at_unity() {
+        use nice_plug::plugin::{ParamValue, PluginState};
+        use nice_plug::prelude::Plugin;
+
+        let mut state = PluginState {
+            version: "1.0.0".to_string(),
+            params: Default::default(),
+            fields: Default::default(),
+        };
+        BusChannelStrip::filter_state(&mut state);
+        assert!(matches!(
+            state.params.get("input_gain"),
+            Some(ParamValue::F32(v)) if *v == 1.0
+        ));
+
+        state
+            .params
+            .insert("input_gain".to_string(), ParamValue::F32(2.0));
+        BusChannelStrip::filter_state(&mut state);
+        assert!(matches!(
+            state.params.get("input_gain"),
+            Some(ParamValue::F32(v)) if *v == 2.0
+        ));
     }
 }

@@ -88,7 +88,7 @@ The full synthesis lives in `docs/adr/0006-sheen-pinned-master-end-polish.md` in
 
 ## Auto-gain interaction
 
-Sheen is **excluded from `global_auto_gain` compensation**. Auto-comp on a polish stage defeats its purpose — the +1 LU of perceived loudness from WARMTH and the RMS gain from BODY/AIR are *the point*, not artifacts to compensate. The chassis output gain stays under the master gain slider; users who want to trim Sheen's contribution can do so manually.
+Sheen is **excluded from `global_auto_gain` compensation**. Auto-comp on a polish stage defeats its purpose — the +1 LU of perceived loudness from WARMTH and the RMS gain from BODY/AIR are *the point*, not artifacts to compensate. The chassis output gain is the `OUT` strip (shown in the strip view, hidden in the back views); users who want to trim Sheen's contribution can do so there.
 
 ## Compatibility
 

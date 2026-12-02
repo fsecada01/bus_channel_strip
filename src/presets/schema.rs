@@ -52,17 +52,6 @@ impl Preset {
         self.author = Some(author.into());
         self
     }
-
-    /// Fill in parameters added after the preset was saved, where keeping whatever is dialed in
-    /// would change how the preset sounds. `set_state()` leaves missing IDs alone.
-    #[cfg(any(feature = "gui", test))]
-    pub fn with_added_params(mut self) -> Self {
-        // Linear gain: 0 dB.
-        self.params
-            .entry("input_gain".to_string())
-            .or_insert(ParamValue::F32(1.0));
-        self
-    }
 }
 
 #[cfg(test)]
@@ -78,23 +67,6 @@ mod tests {
             ParamValue::String("Soft".to_string()),
         );
         m
-    }
-
-    #[test]
-    fn a_preset_saved_without_input_gain_loads_it_at_unity() {
-        let old = Preset::new("Old", "User", sample_params()).with_added_params();
-        assert!(matches!(
-            old.params.get("input_gain"),
-            Some(ParamValue::F32(v)) if *v == 1.0
-        ));
-
-        let mut params = sample_params();
-        params.insert("input_gain".to_string(), ParamValue::F32(2.0));
-        let new = Preset::new("New", "User", params).with_added_params();
-        assert!(matches!(
-            new.params.get("input_gain"),
-            Some(ParamValue::F32(v)) if *v == 2.0
-        ));
     }
 
     #[test]

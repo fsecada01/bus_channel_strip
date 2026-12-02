@@ -565,7 +565,7 @@ impl Model for Data {
                 // The host rescan this triggers flows back to us as
                 // `RawParamEvent::ParametersChanged`, which bumps
                 // `params_gen` and refreshes every bound widget.
-                let preset = Arc::new((**preset).clone().with_added_params());
+                let preset = preset.clone();
                 let state = PluginState {
                     version: env!("CARGO_PKG_VERSION").to_string(),
                     params: preset.params.clone(),

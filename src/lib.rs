@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2025-2026 Francis Secada
+use nice_plug::plugin::{ParamValue, PluginState};
 use nice_plug::prelude::*;
 use std::sync::Arc;
 #[cfg(test)]
@@ -1031,6 +1032,17 @@ impl Plugin for BusChannelStrip {
     const URL: &'static str = env!("CARGO_PKG_HOMEPAGE");
     const EMAIL: &'static str = "francis.secada@fjsservicesinc.com";
 
+    /// Fill in parameters that did not exist when a state was saved, where keeping whatever
+    /// is dialed in would change how it sounds: loading leaves missing IDs alone. Host
+    /// sessions, host presets and the preset browser all pass through here.
+    fn filter_state(state: &mut PluginState) {
+        // Linear gain: 0 dB.
+        state
+            .params
+            .entry("input_gain".to_string())
+            .or_insert(ParamValue::F32(1.0));
+    }
+
     // Version with build date suffix provided by build.rs
     const VERSION: &'static str = concat!(env!("CARGO_PKG_VERSION"), "-", env!("BUILD_DATE"));
 
@@ -1291,9 +1303,10 @@ impl Plugin for BusChannelStrip {
                 self.punch.process_bypassed(buffer);
             }
             self.end_module_block(buffer.samples());
-            // The input trim sits out global bypass; do not let it come back gliding.
-            let input_gain = &self.params.global.input_gain;
-            input_gain.smoothed.reset(input_gain.value());
+            // Both gains sit out global bypass; do not let them come back gliding.
+            for gain in [&self.params.global.input_gain, &self.params.global.gain] {
+                gain.smoothed.reset(gain.value());
+            }
             return ProcessStatus::Normal;
         }
 
