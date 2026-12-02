@@ -1282,15 +1282,17 @@ param-slider:active .value {
    `components::attach_tooltip`). vizia's default `label` rule sets
    `text-wrap: false`, so a help sentence never wrapped: it ran straight out of
    the 160px `tooltip` box and across the neighbouring modules. Allow wrapping
-   and give the box room for a full sentence. The label cap is the box cap
-   minus the box's 8px padding on each side. */
+   at a fixed width: an auto-sized box can measure a wrapping label at its
+   single-line width. The label is the box width minus the box's 8px padding
+   (vizia's default theme) on each side. Height stays automatic. */
 tooltip {
+    width: 240px;
     max-width: 240px;
 }
 
 tooltip label {
     text-wrap: true;
-    max-width: 224px;
+    width: 224px;
 }
 
 /* Specialized slider themes */
