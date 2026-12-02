@@ -279,6 +279,8 @@ impl FetCompressor {
         self.envelope_db = 0.0;
         self.fast_env_db = 0.0;
         self.envelope_fast_db = 0.0;
+        self.sc_hp_l.reset_state();
+        self.sc_hp_r.reset_state();
         self.sat_os_l.reset();
         self.sat_os_r.reset();
         self.sat_dry_l.reset();
@@ -733,6 +735,8 @@ impl VcaCompressor {
     pub fn reset(&mut self) {
         self.env_gr = 1.0;
         self.rms_sq = 0.0;
+        self.sc_hp_l.reset_state();
+        self.sc_hp_r.reset_state();
         self.thresh_ramp.reset();
         self.slope_ramp.reset();
         self.mix_ramp.reset();
@@ -1056,6 +1060,8 @@ impl OpticalCompressor {
         self.env_slow_r = 0.0;
         self.peak_hold_l = OPT_MIN_LEVEL_DB;
         self.peak_hold_r = OPT_MIN_LEVEL_DB;
+        self.sc_hp_l.reset_state();
+        self.sc_hp_r.reset_state();
         self.mix_ramp.reset();
     }
 
@@ -1946,5 +1952,63 @@ mod tests {
             largest <= 0.02 * LEVEL,
             "step of {largest} at level {LEVEL}"
         );
+    }
+
+    /// `reset` forgets the detector filters too: a stale tail, or a non-finite sample stuck in
+    /// them, would otherwise steer the gain afterwards.
+    #[test]
+    fn test_reset_clears_the_detector_filters() {
+        fn tone(n: usize) -> f32 {
+            0.5 * (n as f32 * 0.1).sin()
+        }
+
+        let optical = || {
+            let mut c = OpticalCompressor::new(48_000.0);
+            c.update_parameters(-40.0, 50.0, 50.0);
+            c.set_sc_hp(200.0);
+            c
+        };
+        let (mut used, mut fresh) = (optical(), optical());
+        used.process_sample(f32::NAN, f32::NAN, -40.0);
+        used.reset();
+        for n in 0..256 {
+            assert_eq!(
+                used.process_sample(tone(n), tone(n), -40.0),
+                fresh.process_sample(tone(n), tone(n), -40.0),
+                "Optical, sample {n}"
+            );
+        }
+
+        let vca = || {
+            let mut c = VcaCompressor::new(48_000.0);
+            c.update_parameters(-40.0, 10.0, 10.0, 100.0, 200.0);
+            c
+        };
+        let (mut used, mut fresh) = (vca(), vca());
+        used.process_sample(f32::NAN, f32::NAN);
+        used.reset();
+        for n in 0..256 {
+            assert_eq!(
+                used.process_sample(tone(n), tone(n)),
+                fresh.process_sample(tone(n), tone(n)),
+                "VCA, sample {n}"
+            );
+        }
+
+        let fet = || {
+            let mut c = FetCompressor::new(48_000.0);
+            c.update_parameters(30.0, 0.0, 0.02, 250.0, FetRatio::R20, false, 200.0);
+            c
+        };
+        let (mut used, mut fresh) = (fet(), fet());
+        used.process_sample(f32::NAN, f32::NAN);
+        used.reset();
+        for n in 0..256 {
+            assert_eq!(
+                used.process_sample(tone(n), tone(n)),
+                fresh.process_sample(tone(n), tone(n)),
+                "FET, sample {n}"
+            );
+        }
     }
 }
