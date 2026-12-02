@@ -91,6 +91,8 @@ pub fn design_halfband_kaiser_taps<const N: usize>(beta: f32) -> [f32; N] {
     let denom = bessel_i0(beta);
     let pi = core::f32::consts::PI;
 
+    // Index doubles as the tap number in the Kaiser/sinc maths; kept as-is so filter taps stay bit-identical.
+    #[allow(clippy::needless_range_loop)]
     for n in 0..N {
         let offset = n as i32 - center as i32;
 
@@ -461,6 +463,8 @@ impl Oversampler {
 
     /// `STAGES` 2× stages, `F = 1 << STAGES` output samples written at `upsample_buffer[start..]`.
     #[inline(never)]
+    // Hot audio path: keep the exact `chunks_exact_mut(2)` iteration (no restructuring of the oversampler).
+    #[allow(clippy::chunks_exact_to_as_chunks)]
     fn upsample_cascade<const STAGES: usize, const F: usize>(&mut self, input: f32, start: usize) {
         let mut buf_a = [0.0_f32; F];
         let mut buf_b = [0.0_f32; F];
@@ -508,6 +512,8 @@ impl Oversampler {
 
     /// Mirror of [`Self::upsample_cascade`]; `processed` holds `F` samples (missing ones read as 0).
     #[inline(never)]
+    // Hot audio path: keep the exact `chunks_exact(2)` iteration (no restructuring of the oversampler).
+    #[allow(clippy::chunks_exact_to_as_chunks)]
     fn downsample_cascade<const STAGES: usize, const F: usize>(
         &mut self,
         processed: &[f32],

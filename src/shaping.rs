@@ -387,7 +387,7 @@ mod tests {
             for &curve in &[-1.0, -0.5, 0.0, 0.5, 1.0] {
                 let result = exp_curve(x, curve);
                 assert!(
-                    result >= 0.0 && result <= 1.0,
+                    (0.0..=1.0).contains(&result),
                     "exp_curve({x}, {curve}) = {result} out of [0,1]"
                 );
             }
@@ -410,7 +410,7 @@ mod tests {
         for &x in &[0.0, 0.5, 1.0] {
             let result = poly_log_curve(x, 0.5, 0.5);
             assert!(
-                result >= 0.0 && result <= 1.0,
+                (0.0..=1.0).contains(&result),
                 "poly_log_curve({x}, 0.5, 0.5) = {result} out of [0,1]"
             );
         }

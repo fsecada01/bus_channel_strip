@@ -472,6 +472,7 @@ impl SheenModule {
     /// parameter values with no access to any live filter/audio-thread
     /// state, so it's safe to call from the GUI thread.
     #[allow(clippy::too_many_arguments)]
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))] // only the GUI editor calls this outside tests
     pub fn frequency_response_db(
         sample_rate: f32,
         body_db: f32,

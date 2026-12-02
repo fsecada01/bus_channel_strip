@@ -71,6 +71,8 @@ impl Api5500 {
         }
     }
 
+    // One arg per automatable parameter; a params struct would reshape the per-block call path.
+    #[allow(clippy::too_many_arguments)]
     pub fn update_parameters(
         &mut self,
         lf_freq: f32,
@@ -173,6 +175,7 @@ impl Api5500 {
     /// to any live filter/audio-thread state, so it's safe to call from the
     /// GUI thread. Mirrors `update_parameters`'s gain clamping exactly.
     #[allow(clippy::too_many_arguments)]
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))] // only the GUI editor calls this outside tests
     pub fn frequency_response_db(
         sample_rate: f32,
         lf_freq: f32,

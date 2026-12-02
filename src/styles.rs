@@ -2417,7 +2417,16 @@ mod style_scale_tests {
 
     /// Selectors with a documented, deliberate exception (hidden-label hacks,
     /// a single hairline gap) rather than an unaudited outlier.
-    const SCALE_EXEMPT_SELECTORS: &[&str] = &[".module-led-indicator", ".chain-preset-btn"];
+    ///
+    /// `.dyneq-suggestion-strip` is a compact one-line row (16px "USE" button,
+    /// 12px label) whose 1px/2px padding is intentional: snapping it to the
+    /// 4px grid would grow every expanded DynEQ band's strip by 6px and shift
+    /// the layout below it, so the off-grid padding stays as shipped.
+    const SCALE_EXEMPT_SELECTORS: &[&str] = &[
+        ".module-led-indicator",
+        ".chain-preset-btn",
+        ".dyneq-suggestion-strip",
+    ];
 
     /// Line-based (not a full CSS parser) selector/declaration walker tailored
     /// to this hand-authored file's formatting: a selector either opens a

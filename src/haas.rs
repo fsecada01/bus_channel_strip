@@ -67,10 +67,11 @@ const DELAY_SMOOTH_TAU_S: f32 = 0.020;
 /// Comb-filter variant. Both variants are mono-compatible at the sum level;
 /// `WideComb`'s internal 0.5 depth clamp prevents L-channel peaks that would
 /// otherwise exceed the RMS-preservation budget.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Enum)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Enum, Default)]
 pub enum CombMode {
     /// Side-only polarity-flip comb (WOW-Thing style). Comb contribution
     /// sums to zero on mono collapse.
+    #[default]
     #[name = "Side Comb"]
     SideComb,
     /// Wide comb: delayed (L−R) injected with opposing signs. More diffuse
@@ -78,12 +79,6 @@ pub enum CombMode {
     /// peaking at +3.5 dB worst case.
     #[name = "Wide Comb"]
     WideComb,
-}
-
-impl Default for CombMode {
-    fn default() -> Self {
-        Self::SideComb
-    }
 }
 
 // ============================================================================
