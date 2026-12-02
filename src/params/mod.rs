@@ -19,7 +19,7 @@ mod transformer;
 pub use api5500::Api5500Params;
 pub use buttercomp2::ButterComp2Params;
 pub use dynamic_eq::DynamicEqParams;
-pub use global::GlobalParams;
+pub use global::{add_missing_params, GlobalParams};
 pub use haas::HaasParams;
 pub use pultec::PultecParams;
 pub use punch::PunchParams;

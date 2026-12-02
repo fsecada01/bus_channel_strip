@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2025-2026 Francis Secada
+use nice_plug::plugin::ParamValue;
 use nice_plug::prelude::*;
+use std::collections::BTreeMap;
 
 #[derive(Params)]
 pub struct GlobalParams {
@@ -57,5 +59,40 @@ impl Default for GlobalParams {
             gain: trim_param("Gain"),
             input_gain: trim_param("Input Gain"),
         }
+    }
+}
+
+/// Fill in parameters that did not exist when a state or preset was saved, where keeping
+/// whatever is dialed in would change how it sounds: loading leaves missing IDs alone.
+pub fn add_missing_params(params: &mut BTreeMap<String, ParamValue>) {
+    // Checked first: this can run on the audio thread, and the key is usually there.
+    if !params.contains_key("input_gain") {
+        // Linear gain: 0 dB.
+        params.insert("input_gain".to_string(), ParamValue::F32(1.0));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The editor compares the loaded preset with the live parameters by count and value, so
+    /// an old preset needs the new IDs filled in or it reads as modified.
+    #[test]
+    fn missing_input_gain_is_filled_at_unity_and_a_saved_one_is_kept() {
+        let mut params = BTreeMap::new();
+        add_missing_params(&mut params);
+        assert_eq!(params.len(), 1);
+        assert!(matches!(
+            params.get("input_gain"),
+            Some(ParamValue::F32(v)) if *v == 1.0
+        ));
+
+        params.insert("input_gain".to_string(), ParamValue::F32(2.0));
+        add_missing_params(&mut params);
+        assert!(matches!(
+            params.get("input_gain"),
+            Some(ParamValue::F32(v)) if *v == 2.0
+        ));
     }
 }

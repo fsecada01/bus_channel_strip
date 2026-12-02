@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2025-2026 Francis Secada
-use nice_plug::plugin::{ParamValue, PluginState};
+use nice_plug::plugin::PluginState;
 use nice_plug::prelude::*;
 use std::sync::Arc;
 #[cfg(test)]
@@ -299,6 +299,9 @@ struct BusChannelStrip {
     /// Smoothed auto-gain correction factor (linear, 1.0 = unity).
     /// Updated per buffer; reset to 1.0 when auto-gain is disabled.
     auto_gain_correction: f32,
+    /// The input trim moved while globally bypassed, so the correction is stale: take the
+    /// next measurement as it is instead of smoothing towards it.
+    auto_gain_reseed: bool,
 }
 
 // `BusChannelStripParams` now lives in `params/` (one file per DSP module,
@@ -378,6 +381,7 @@ impl Default for BusChannelStrip {
             punch_sat_data: Arc::new(spectral::LevelMeterData::new()),
             sheen_sat_data: Arc::new(spectral::LevelMeterData::new()),
             auto_gain_correction: 1.0,
+            auto_gain_reseed: false,
         }
     }
 }
@@ -1036,11 +1040,7 @@ impl Plugin for BusChannelStrip {
     /// is dialed in would change how it sounds: loading leaves missing IDs alone. Host
     /// sessions, host presets and the preset browser all pass through here.
     fn filter_state(state: &mut PluginState) {
-        // Linear gain: 0 dB.
-        state
-            .params
-            .entry("input_gain".to_string())
-            .or_insert(ParamValue::F32(1.0));
+        params::add_missing_params(&mut state.params);
     }
 
     // Version with build date suffix provided by build.rs
@@ -1303,6 +1303,10 @@ impl Plugin for BusChannelStrip {
                 self.punch.process_bypassed(buffer);
             }
             self.end_module_block(buffer.samples());
+            let input_gain = &self.params.global.input_gain;
+            if input_gain.smoothed.previous_value() != input_gain.value() {
+                self.auto_gain_reseed = true;
+            }
             // Both gains sit out global bypass; do not let them come back gliding.
             for gain in [&self.params.global.input_gain, &self.params.global.gain] {
                 gain.smoothed.reset(gain.value());
@@ -1371,12 +1375,17 @@ impl Plugin for BusChannelStrip {
             let post_rms = rms_linear(buffer.as_slice());
             if post_rms > 1e-6 {
                 let target = (pre_rms / post_rms).clamp(AUTO_GAIN_MIN, AUTO_GAIN_MAX);
-                self.auto_gain_correction = self.auto_gain_correction * AUTO_GAIN_SMOOTH
-                    + target * (1.0 - AUTO_GAIN_SMOOTH);
+                self.auto_gain_correction = if self.auto_gain_reseed {
+                    target
+                } else {
+                    self.auto_gain_correction * AUTO_GAIN_SMOOTH + target * (1.0 - AUTO_GAIN_SMOOTH)
+                };
+                self.auto_gain_reseed = false;
             }
         } else {
             // Reset to unity so re-enabling starts smoothly from 1.0.
             self.auto_gain_correction = 1.0;
+            self.auto_gain_reseed = false;
         }
 
         // 7) Sheen — pinned master-end polish coat. Always last in the

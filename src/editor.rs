@@ -565,7 +565,10 @@ impl Model for Data {
                 // The host rescan this triggers flows back to us as
                 // `RawParamEvent::ParametersChanged`, which bumps
                 // `params_gen` and refreshes every bound widget.
-                let preset = preset.clone();
+                // Filled here too: the "modified" dot compares against this copy.
+                let mut preset = (**preset).clone();
+                crate::params::add_missing_params(&mut preset.params);
+                let preset = Arc::new(preset);
                 let state = PluginState {
                     version: env!("CARGO_PKG_VERSION").to_string(),
                     params: preset.params.clone(),

@@ -1250,6 +1250,28 @@ mod tests {
         }
     }
 
+    /// Auto Gain compensates the input trim, so a trim changed during global bypass must
+    /// not return with the old compensation.
+    #[test]
+    fn test_auto_gain_returns_from_global_bypass_matched_to_the_new_trim() {
+        for (before, after) in [(db(12.0), 1.0), (1.0, db(12.0))] {
+            let state = format!(
+                r#"{EMPTY_CHAIN}, "global_auto_gain": {{"bool": true}},
+                    "input_gain": {{"f32": {before}}}"#
+            );
+            let mut rig = Rig::new(&state);
+            rig.run(4000);
+            rig.set("global_bypass", 1.0);
+            rig.run(4);
+            rig.set("input_gain", after);
+            rig.run(4);
+            rig.set("global_bypass", 0.0);
+            let (input, output) = rig.block();
+            let ratio = rms(&output) / rms(&input);
+            assert!((ratio - 1.0).abs() < 0.05, "{before} -> {after}: {ratio}");
+        }
+    }
+
     /// Host sessions and presets saved before `input_gain` existed must load it at 0 dB, not
     /// keep whatever is dialed in.
     #[test]
