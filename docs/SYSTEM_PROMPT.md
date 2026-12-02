@@ -9,7 +9,7 @@ You are an expert audio DSP engineer and Rust systems programmer specializing in
 **Name**: Bus Channel Strip
 **Version**: 1.0.x
 **Stack**: Rust + NIH-Plug + vizia-plug + Airwindows C++ (FFI)
-**Signal chain**: `API5500 EQ → ButterComp2 → Pultec EQ → Dynamic EQ → Transformer → Haas → Punch → Sheen` (the first seven are reorderable slots; Sheen is pinned at the master end)
+**Signal chain**: `API5500 EQ → ButterComp2 → Pultec EQ → Transformer → Haas → Punch → Sheen` (default; Dynamic EQ is added from the library; seven reorderable slots; Sheen is pinned at the master end)
 **Targets**: VST3 and CLAP plugin formats
 **Platform**: Windows primary (WSL2 available for CI)
 **DAW**: Reaper on Windows (the only host tested hands-on so far)
@@ -182,7 +182,7 @@ Use ring buffers or lock-free queues if deferred work is needed.
 ## Plugin Architecture Context
 
 ### Parameter System
-- ~86 automation parameters via `#[derive(Params)]`
+- 162 parameter IDs via `#[derive(Params)]`
 - Parameters are uniquely identified; never reuse IDs across versions
 - GUI binding via vizia `Lens` traits and `ParamSetter`
 - Smoother: use `Smoother::new(SmoothingStyle::Linear(5.0))` for click-free transitions

@@ -13,7 +13,7 @@ Real consoles don't have an "amount of console-ness" knob. The polish coat is a 
 
 ```
 [in] → BODY (low shelf) → PRESENCE (peak) → AIR (high shelf)
-     → WARMTH (Sonnox Inflator polynomial @ 2× oversample)
+     → WARMTH (Sonnox Inflator polynomial, oversampled)
      → WIDTH (M/S side-only HPF + shelf)
      → [out]
 ```
@@ -27,7 +27,7 @@ Stage order matters. EQ stages run first so their tonal contour is what the warm
 | **BODY** | Low shelf @ 100 Hz, Q=0.707 | -2.0 to +3.0 dB | **+1.0 dB** |
 | **PRESENCE** | Peak EQ @ 3 kHz, Q=1.0 | -3.0 to +3.0 dB | **0.0 dB** (transparent) |
 | **AIR** | High shelf @ 14 kHz, Q=0.5 | 0.0 to +4.0 dB | **+1.8 dB** |
-| **WARMTH** | Sonnox Inflator polynomial @ Curve=0, 2× oversampled | 0–100% mix | **20%** |
+| **WARMTH** | Sonnox Inflator polynomial @ Curve=0, 4× oversampled (2× from 88.2 kHz up) | 0–100% mix | **20%** |
 | **WIDTH** | M/S side-only: HPF @ 150 Hz + shelf @ 500 Hz | 0–100% | **50%** (= +12.5% sides above 500 Hz) |
 
 ### BODY
@@ -52,7 +52,7 @@ f(x) = 1.5·x − 0.0625·x² − 0.375·x³ − 0.0625·x⁴
 
 This is the public-domain reverse-engineered polynomial from RCJacH's open-source JSFX (which nulls Sonnox at every Curve setting). Curve=0 produces a balanced even+odd harmonic mix that resembles a soft tube saturator. Patent-free, mathematically nailed down, and the most-loved harmonic generator in the polish-plugin category.
 
-The stage runs at **2× oversampling** (linear-interp upsample → polynomial → average + IIR downsample) to push the worst-case alias of the quartic term above 22 kHz at 44.1 kHz host rate.
+The stage runs through the shared polyphase halfband oversampler: **4× below 88.2 kHz and 2× from 88.2 kHz up**. The round trip delays the signal by about 16.5 samples (11 at the high rates). The delay is not reported to the host, and it applies whenever Sheen is on, even with WARMTH off.
 
 At the 20% default mix on a typical -10 dBFS signal, WARMTH adds ~+0.83 dB perceived loudness with negligible measurable IMD. Push to 100% for ~+3.5 dB low-level gain plus pronounced soft-saturation character.
 

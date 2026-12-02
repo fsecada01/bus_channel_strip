@@ -11,7 +11,7 @@ This document provides context and guidelines for AI assistance with the bus cha
 
 A multi-module bus channel strip VST plugin built with NIH-Plug and Airwindows-based DSP modules in Rust. **Currently at v1.0.0** (see GitHub releases for v1.0.0 notes).
 
-**Signal Flow**: `[API5500 EQ] → [ButterComp2] → [Pultec EQ] → [Dynamic EQ] → [Transformer] → [Haas] → [Punch] → [Sheen]`
+**Signal Flow**: `[API5500 EQ] → [ButterComp2] → [Pultec EQ] → [Transformer] → [Haas] → [Punch] → [Sheen]` (default; Dynamic EQ is added from the module library)
 
 The first seven modules occupy reorderable slots driven by the `module_order_*` params. **Sheen** is pinned to the master end of the chain (post-Punch, pre-master-gain) and is not a slot module — it's a chassis-level "polish coat" exposed only via the brushed-brass brand plate that flips into a hidden back view.
 
@@ -19,7 +19,7 @@ The first seven modules occupy reorderable slots driven by the `module_order_*` 
 - ✅ ALL 7 SLOT MODULES + SHEEN POLISH STAGE IMPLEMENTED
 - ✅ MULTI-FX RACK REDESIGN: native vizia drag-drop, swap-or-insert hit-test, live drop preview, floating ghost label, focus mode (1-7 / Esc), library sidebar as sole add path
 - ✅ BRUSHED-BRASS BRAND PLATE → SHEEN BACK VIEW (mutually exclusive with DynEQ back view)
-- ✅ ~86 AUTOMATION PARAMETERS
+- ✅ 162 PARAMETER IDS (7 NON-AUTOMATABLE)
 - ✅ LOCAL BUILD, BUNDLE, AND DEPLOY WORKING
 - ✅ SUCCESSFUL VST3 AND CLAP BUNDLE CREATION
 - ✅ CI bundles the plugins per platform and builds the Windows MSI and macOS pkg installers (`.github/workflows/main.yml`)
@@ -99,7 +99,7 @@ Reserve worktrees for when work genuinely needs to run in parallel (e.g. multipl
 ## File Structure
 
 **Core Plugin:**
-- `src/lib.rs` - Main plugin entry point (~86 parameters, slot reordering, master-end Sheen dispatch)
+- `src/lib.rs` - Main plugin entry point (162 parameter IDs, slot reordering, master-end Sheen dispatch)
 - `src/api5500.rs` - 5-band semi-parametric EQ (custom implementation)
 - `src/buttercomp2.rs` - Airwindows ButterComp2 FFI wrapper
 - `src/pultec.rs` - Custom Pultec EQP-1A style EQ with tube saturation
@@ -107,7 +107,7 @@ Reserve worktrees for when work genuinely needs to run in parallel (e.g. multipl
 - `src/transformer.rs` - Transformer coloration module (4 vintage models)
 - `src/haas.rs` - Psychoacoustic stereo widener (M/S encoding + Haas effect comb filtering, two modes)
 - `src/punch.rs` - Clipper + Transient Shaper module (hard/soft/cubic clip, 8x oversampling, transient detection)
-- `src/sheen.rs` - **Pinned master-end "polish coat"** — 5 stages (BODY low shelf, PRESENCE peak, AIR high shelf, WARMTH Sonnox Inflator polynomial @ 2× oversample, WIDTH M/S side-only). Not a slot module. Default-on at factory tuning.
+- `src/sheen.rs` - **Pinned master-end "polish coat"** — 5 stages (BODY low shelf, PRESENCE peak, AIR high shelf, WARMTH Sonnox Inflator polynomial @ 4× oversample, 2× from 88.2 kHz, WIDTH M/S side-only). Not a slot module. Default-on at factory tuning.
 - `src/editor.rs` - vizia GUI: chassis header + brass plate, library sidebar, scrollable rack with native drag-drop + live drop preview + floating ghost, DynEQ back view, Sheen back view (mutually exclusive)
 - `src/components.rs` - Reusable vizia UI components
 - `src/styles.rs` - CSS-like styling for vizia GUI (includes brass plate + Sheen back view themes)
@@ -145,7 +145,7 @@ The CPU work (Phases 0-3) is recorded in `docs/adr/0017-cpu-policy-adaptive-over
 ## Architecture Notes
 
 **Plugin Architecture:**
-- Built on NIH-Plug framework with ~86 automation parameters
+- Built on NIH-Plug framework with 162 parameter IDs
 - 7 reorderable slot modules + 1 pinned master-end module (Sheen)
 - Lock-free, allocation-free audio processing thread
 - FFI wrapper for C++ Airwindows modules via `build.rs`

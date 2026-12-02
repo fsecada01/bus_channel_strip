@@ -17,9 +17,9 @@
 
 ---
 
-Bus Channel Strip is a single plugin that replaces eight inserts on your master or stem bus. Load it once and run your mix through a console EQ, an Airwindows glue compressor, a passive tube EQ, a dynamic EQ with sidechain support, a vintage transformer stage, a psychoacoustic stereo widener, a transparent loudness maximizer, and a hidden master-end **polish coat** — in that order, or in any order you like (the first seven are reorderable; the polish coat is pinned at the end).
+Bus Channel Strip is a single plugin that replaces eight inserts on your master or stem bus. Load it once and run your mix through a console EQ, an Airwindows glue compressor, a passive tube EQ, a dynamic EQ with sidechain support, a vintage transformer stage, a psychoacoustic stereo widener, a transparent loudness maximizer, and a hidden master-end **polish coat** — the seven slot modules in any order you like, with the polish coat pinned at the end. The default chain leaves the dynamic EQ out; add it from the module library.
 
-Every module is individually bypassable and fully automatable. Every parameter reads as a clean integer in your DAW's automation lanes. The signal chain has a latency-matched global bypass and RMS-based Auto Gain compensation so level differences don't fool your ears when you're comparing.
+Every module is individually bypassable and fully automatable. Every parameter reads as a clean integer in your DAW's automation lanes. The signal chain has a global bypass that holds the reported latency (see [Global Controls](#global-controls)) and RMS-based Auto Gain compensation so level differences don't fool your ears when you're comparing.
 
 ---
 
@@ -73,7 +73,7 @@ A new pinned DSP stage at the end of the chain (post-Punch, pre-master-gain) tha
 | **BODY** | Low shelf @ 100 Hz | +1.0 dB |
 | **PRESENCE** | Peak EQ @ 3 kHz, Q=1.0 | 0.0 dB (transparent) |
 | **AIR** | High shelf @ 14 kHz, Q=0.5 | +1.8 dB |
-| **WARMTH** | Sonnox Inflator polynomial @ Curve=0, 2× oversampled | 20% mix |
+| **WARMTH** | Sonnox Inflator polynomial @ Curve=0, 4× oversampled (2× from 88.2 kHz up) | 20% mix |
 | **WIDTH** | M/S side-only: HPF @ 150 Hz + shelf @ 500 Hz | +12.5% sides above 500 Hz, mono <150 Hz |
 
 Defaults are anchored in three parallel research reports — classic console-bus measurements (SSL G, Neve 33609, API 2500, Studer, Trident), polish-plugin teardowns (Slate Revival, Kush AR-1, Maag EQ4, Sonnox Inflator, Pensado, Vitamin, Ozone, PSP Vintage Warmer, bx_console), and tape + transformer harmonic profiles (Studer A800, Ampex ATR-102, Jensen, Lundahl, Carnhill). See [`docs/adr/0006-sheen-pinned-master-end-polish.md`](docs/adr/0006-sheen-pinned-master-end-polish.md) for citations and stage-by-stage rationale. Excluded from `Auto Gain` — auto-comp on a polish stage defeats its purpose.
@@ -146,10 +146,10 @@ A/B compare snapshots · MIDI parameter learn · multi-instance link · sidechai
 ## The Signal Chain
 
 ```
-[API5500 EQ] -> [ButterComp2] -> [Pultec EQ] -> [Dynamic EQ] -> [Transformer] -> [Haas] -> [Punch] -> [Sheen]
+[API5500 EQ] -> [ButterComp2] -> [Pultec EQ] -> [Transformer] -> [Haas] -> [Punch] -> [Sheen]
 ```
 
-The first seven modules occupy reorderable slots — drag any module's body to swap it with another slot, insert it before, or insert it after, with a live cyan/yellow drop indicator showing where it'll land. **Sheen** is pinned at the master end (post-Punch, pre-master-gain); it's the chassis-level "polish coat" exposed via the brushed-brass brand plate. Every module is individually bypassable. The chain is fully automatable — all ~86 parameters are exposed to your DAW.
+That is the default chain; Dynamic EQ is added from the module library. The seven slot modules are reorderable — drag any module's body to swap it with another slot, insert it before, or insert it after, with a live cyan/yellow drop indicator showing where it'll land. **Sheen** is pinned at the master end (post-Punch, pre-master-gain); it's the chassis-level "polish coat" exposed via the brushed-brass brand plate. Every module is individually bypassable. The plugin defines 162 parameter IDs; all but the seven panel-collapse flags are automatable.
 
 ---
 
@@ -158,19 +158,19 @@ The first seven modules occupy reorderable slots — drag any module's body to s
 | Module | Category | What it does to your mix |
 |--------|----------|--------------------------|
 | **API5500 EQ** — *5-band semi-parametric* | Console EQ | Broad, musical shelving on the lows and highs, three overlapping parametric bands (LMF / MF / HMF) for surgical or broad-brush tonal shaping, and a high-pass filter. Gives the mix the forward, punchy character of a large-format API console. |
-| **ButterComp2** — *Airwindows bipolar interleaved* | Glue Compressor | The richest glue compressor in the chain. Chris Johnson's bipolar interleaved algorithm knits elements together without dulling transients. Four models — **Classic** (original Airwindows), **VCA**, **Optical**, and **FET** — give you density with attitude. Built-in NY parallel blend lets you dial in exactly how much cement you pour. |
+| **ButterComp2** — *Airwindows bipolar interleaved* | Glue Compressor | The richest glue compressor in the chain. Chris Johnson's bipolar interleaved algorithm knits elements together without dulling transients. Four models — **Classic** (original Airwindows), **VCA**, **Optical**, and **FET** — give you density with attitude. The Classic model has a parallel Dry/Wet blend, so you can dial in exactly how much cement you pour. |
 | **Pultec EQ** — *EQP-1A passive tube* | Tone Shaper | Simultaneous boost and cut on the same low frequency band: the classic Pultec trick for adding weight without muddiness. An authentic LCR resonant bump at the shelf corner models the original hardware's inductor resonance. LF Boost and Cut up to 18 dB each with independent bandwidth controls. Tube saturation adds harmonic richness. |
 | **Dynamic EQ** — *4-band frequency-dependent dynamics* | Surgical Dynamics | Compresses, expands, or gates each of four frequency bands independently — only when the level in that band crosses its threshold. A real-time spectral analyzer shows you what's happening while GR meters show how hard each band is working. Optional sidechain input for frequency-targeted ducking or de-essing driven by another signal. |
 | **Transformer** — *4 vintage hardware models* | Saturation / Color | Runs your signal through an emulated transformer core in four flavors: **Vintage** (Neve-style iron warmth), **Modern** (API-style punch), **British** (SSL-style clarity and grit), and **American** (custom character). Independent input and output transformer stages let you push the front end hard and tame the output separately. Frequency response shaping from the transformer model is included. |
 | **Haas** — *Psychoacoustic stereo widener* | Stereo Width | M/S encoding with independent mid/side gain, then Haas effect comb filtering in two modes: **Side Comb** (mono-compatible, WOW-Thing style) or **Wide Comb** (diffuse L-R delay injection). Hermite interpolation keeps automation smooth and click-free. RMS-safe automatic output trim. Positioned before Punch so the clipper catches any widener-induced peaks. |
-| **Punch** — *Clipper + transient shaper* | Loudness / Limiting | Final brick in the reorderable chain. Hard, Soft, and Cubic clipping modes push into the ceiling while up to 8x oversampling keeps aliasing out of the audible range. A pre-clip transient shaper (attack, sustain, release) lets you sculpt the attack shape before the limiter acts on it — the correct order for transient control without pumping. A parallel Mix knob blends the clipped signal with the dry for NY-style limiting. |
-| **Sheen** — *Pinned master-end polish coat* | Polish / Glue | Hidden behind the brushed-brass brand plate in the chassis header. Five always-on stages applied in series at research-grounded factory tuning: low-shelf body, presence peak, air shelf, Sonnox-Inflator-style harmonic warmth (2× oversampled), and frequency-dependent M/S width. Click the plate to open the back view and tune; click `↺ RESTORE FACTORY` to revert. Excluded from Auto Gain by design. |
+| **Punch** — *Clipper + transient shaper* | Loudness / Limiting | Final brick in the reorderable chain. Hard, Soft, and Cubic clipping modes push into the ceiling while up to 16x oversampling (8x by default) keeps aliasing out of the audible range. A pre-clip transient shaper (attack, sustain, release) lets you sculpt the attack shape before the limiter acts on it — the correct order for transient control without pumping. A parallel Mix knob blends the clipped signal with the dry for NY-style limiting. |
+| **Sheen** — *Pinned master-end polish coat* | Polish / Glue | Hidden behind the brushed-brass brand plate in the chassis header. Five always-on stages applied in series at research-grounded factory tuning: low-shelf body, presence peak, air shelf, Sonnox-Inflator-style harmonic warmth (4× oversampled, 2× from 88.2 kHz up), and frequency-dependent M/S width. Click the plate to open the back view and tune; click `↺ RESTORE FACTORY` to revert. Excluded from Auto Gain by design. |
 
 ---
 
 ## Global Controls
 
-- **Global Bypass** — Bypasses the entire chain (including Sheen) while keeping the reported latency, so timing does not shift. Use it for A/B comparisons at a glance.
+- **Global Bypass** — Bypasses the entire chain (including Sheen). The reported latency (Pultec linear phase, Punch) is held. The saturation oversampler delay is not reported and not held, so toggling bypass moves the signal by a few samples (about 16.5 with default settings, from Sheen; see the [parameter reference](https://fsecada01.github.io/bus_channel_strip/parameters/)).
 - **Auto Gain** — RMS-based output compensation (~5 second time constant) that matches the processed and bypassed levels. Sheen is intentionally excluded from this calculation — auto-comp on a polish stage defeats its purpose.
 - **Module Reordering** — Click and drag any reorderable slot's body to a new position. Drop in the **left third** of a target to insert before, the **middle** to swap, the **right third** to insert after. A live cyan bar (insert) or yellow ring (swap) shows the resolved drop intent before you release. Drop on an empty slot to move there. A floating ghost label tracks the cursor showing what you're moving.
 - **Focus Mode** — Press `1`..`7` to focus a real-module slot (collapses every other slot to a tab so the focused module gets the full chassis width). Press `Esc` to exit.
@@ -240,11 +240,11 @@ All `process()` paths are allocation-free, lock-free, panic-free, and I/O-free. 
 - ButterComp2 FFI is called once per buffer, not once per sample
 - Dynamic EQ uses a 0.05 dB hysteresis gate on coefficient updates to skip trigonometric calls when the envelope is stable
 - Transformer parameter caching gates `update_frequency_response()` to actual changes only
-- Punch oversampling uses linear interpolation upsample and IIR downsample (pole = 0.05); transient shaping runs pre-clip to prevent pumping
+- Punch oversampling uses polyphase halfband filters with a fixed, reported latency; transient shaping runs pre-clip to prevent pumping
 
 ### Technology Stack
 
-- **NIH-Plug** — plugin framework (~86 parameters, VST3 + CLAP output)
+- **NIH-Plug** — plugin framework (162 parameter IDs, VST3 + CLAP output)
 - **vizia-plug** — GUI framework (Skia GPU backend, ECS reactive architecture); v1.0.0 uses vizia's native `on_drag` / `on_drop` API for rack drag-drop
 - **biquad 0.6.0** — filter implementations (routed through `shaping::biquad_coeffs`, originally a workaround for the v0.5.0 frequency-normalization bug fixed in 0.6.0)
 - **Airwindows ButterComp2** — C++ FFI via `extern "C"` wrapper in `cpp/`

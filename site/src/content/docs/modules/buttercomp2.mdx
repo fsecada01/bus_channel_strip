@@ -1,15 +1,19 @@
 ---
 title: ButterComp2
-description: Four-model compression system — Classic Airwindows bipolar glue, VCA, Optical, and FET character. NY parallel blend on every model.
+description: Four-model compression system — Classic Airwindows bipolar glue, VCA, Optical, and FET character. Parallel Dry/Wet blend on Classic.
 ---
 
 import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
 <span class="module-badge badge-comp">Compressor — Position 2</span>
 
-ButterComp2 offers four distinct compression models in a single module. Each model captures a different circuit philosophy — from the unique bipolar interleaved character of the original Airwindows algorithm to the fast transient snap of a FET design. All four share the same NY parallel blend approach: you always retain full control over how much compressed signal mixes with the dry input.
+ButterComp2 offers four distinct compression models in a single module. Each model captures a different circuit philosophy — from the unique bipolar interleaved character of the original Airwindows algorithm to the fast transient snap of a FET design. Only the Classic model has a parallel Dry/Wet blend.
 
 Select the model from the dropdown at the top of the module panel. The controls below the selector update to match the chosen model.
+
+<Aside type="caution" title="Knobs that have no effect yet">
+The VCA, Optical and FET cards show a **MIX** knob, and the Classic and Optical cards show an **SC HP** knob. These knobs do not change the sound on those models.
+</Aside>
 
 ---
 
@@ -18,7 +22,7 @@ Select the model from the dropdown at the top of the module panel. The controls 
 | Model | Best For | Character |
 |-------|----------|-----------|
 | **Classic** | Mix bus glue, subtle cohesion | Rich, complex, harmonically dense — "the lushest glue compressor" |
-| **VCA** | Drum buses, fast transients, punch | Transparent-to-colored; hard knee; fast and precise |
+| **VCA** | Drum buses, fast transients, punch | Clean; soft knee; controllable |
 | **Optical** | Vocal bus, acoustic instrument bus, bass bus | Soft knee, program-dependent release, warm and musical |
 | **FET** | Drum bus, any stem needing forward saturated character | Forward, punchy, saturated; behaves like a pushed 1176 |
 
@@ -88,18 +92,17 @@ The Classic model is compiled from [Chris Johnson's C++ source](https://github.c
 
 ## VCA
 
-Hard-knee voltage-controlled amplifier compression. The fastest and most controllable of the four models. Behaves like a precision gain-reduction element — what you set is what you get, with minimal program dependency. Add Character to introduce 1176-style harmonic coloration as the circuit is pushed.
+Voltage-controlled amplifier compression with RMS detection and a 6 dB soft knee. The most controllable of the four models. Behaves like a precision gain-reduction element — what you set is what you get, with minimal program dependency.
 
 ### Controls
 
 | Control | Range | Description |
 |---------|-------|-------------|
-| **Threshold** | -60 – 0 dB | Level at which gain reduction begins. Displayed as an integer dB value. |
+| **Threshold** | -60 – 0 dB | Level at which gain reduction begins. |
 | **Ratio** | 1 – 20 | Compression ratio above threshold. 2–4 for gentle control, 8+ for limiting behavior. |
-| **Attack** | ms (integer) | Time for gain reduction to engage after the signal crosses threshold. Shorter values preserve less transient. |
-| **Release** | ms (integer) | Time for gain reduction to recover after the signal falls below threshold. |
-| **Character %** | 0 – 100 | Controls VCA circuit flavor and harmonic color. At 0, the model is clean and transparent. Higher values introduce 1176-style saturation and forward character. |
-| **Mix** | 0.0 – 1.0 | Parallel blend between dry input and compressed signal. NY parallel control. |
+| **Attack** | 0.1 – 100 ms | Time for gain reduction to engage. Longer values let more of the transient through. |
+| **Release** | 10 – 1000 ms | Time for gain reduction to recover. |
+| **SC HP** | 20 – 400 Hz | High-pass on the detector, so low end drives less compression. 20 Hz is effectively off. |
 
 ### Quick-Start Settings
 
@@ -111,22 +114,18 @@ Hard-knee voltage-controlled amplifier compression. The fastest and most control
     | Ratio | `4` |
     | Attack | `5` ms |
     | Release | `80` ms |
-    | Character % | `30` |
-    | Mix | `0.60` |
 
-    Catches peaks quickly while leaving enough attack for kick and snare to cut. Character adds presence without obvious coloration.
+    Catches peaks quickly while leaving enough attack for kick and snare to cut.
   </TabItem>
-  <TabItem label="Aggressive Parallel (1176-Style)">
+  <TabItem label="Aggressive">
     | Control | Value |
     |---------|-------|
     | Threshold | `-24` dB |
     | Ratio | `12` |
     | Attack | `1` ms |
     | Release | `50` ms |
-    | Character % | `75` |
-    | Mix | `0.35` |
 
-    Heavily compressed signal blended in for energy and forward presence. The dry signal preserves transient attack; the compressed signal adds density and color.
+    Fast and heavy, for energy and density.
   </TabItem>
   <TabItem label="Mix Bus Control">
     | Control | Value |
@@ -135,10 +134,8 @@ Hard-knee voltage-controlled amplifier compression. The fastest and most control
     | Ratio | `2` |
     | Attack | `20` ms |
     | Release | `200` ms |
-    | Character % | `15` |
-    | Mix | `0.80` |
 
-    Light ratio and slow timing for transparent mix bus control. Character kept low to preserve the work done in individual tracks and buses.
+    Light ratio and slow timing for transparent mix bus control that preserves the work done in individual tracks and buses.
   </TabItem>
 </Tabs>
 
@@ -146,19 +143,17 @@ Hard-knee voltage-controlled amplifier compression. The fastest and most control
 
 ## Optical (Opt)
 
-Optical compression uses a light-dependent resistor or equivalent photocell circuit to control gain reduction, producing a soft-knee response that follows the program material. Release time is program-dependent: it shortens during sustained loud passages and relaxes during quiet sections. This makes it forgiving on expressive, dynamic performances that would cause pumping or distortion with a VCA.
+Optical compression uses a light-dependent resistor or equivalent photocell circuit to control gain reduction, producing a soft-knee response that follows the program material. Release time is program-dependent: it follows the recent history of the signal. This makes it forgiving on expressive, dynamic performances that would cause pumping or distortion with a VCA.
 
-The Character control adjusts the optical element's response curve — how much the release behavior tracks program dynamics and how much tonal color is introduced.
+The Character control sets how much program memory the optical element has and how tight its knee is.
 
 ### Controls
 
 | Control | Range | Description |
 |---------|-------|-------------|
-| **Threshold** | -60 – 0 dB | Level at which gain reduction begins. Displayed as an integer dB value. |
-| **Character %** | 0 – 100 | Controls program-dependent release behavior and optical tube coloration. Higher values increase both the program dependency of release and the warmth of the tonal character. |
-| **Attack** | ms (integer) | Initial gain reduction engagement time. Optical circuits are inherently slower than VCA — very short attack values may produce click artifacts on transient-heavy material. |
-| **Release** | ms (integer) | Base release time. Actual release varies with program content when Character is above 0. |
-| **Mix** | 0.0 – 1.0 | Parallel blend. NY parallel control. |
+| **Threshold** | -60 – 0 dB | Level at which gain reduction begins. |
+| **Speed** | 0 – 100 % | Higher is faster: attack sweeps from about 50 ms to 3 ms and release from about 3 s to 80 ms. |
+| **Character %** | 0 – 100 % | Higher gives more program memory and a tighter knee (12 dB down to 3 dB). |
 
 ### Quick-Start Settings
 
@@ -168,9 +163,7 @@ The Character control adjusts the optical element's response curve — how much 
     |---------|-------|
     | Threshold | `-16` dB |
     | Character % | `50` |
-    | Attack | `15` ms |
-    | Release | `250` ms |
-    | Mix | `0.85` |
+    | Speed | `50` % |
 
     Soft knee keeps the compression invisible on most phrases. Program-dependent release lets the compressor breathe naturally between words and lines.
   </TabItem>
@@ -179,20 +172,16 @@ The Character control adjusts the optical element's response curve — how much 
     |---------|-------|
     | Threshold | `-20` dB |
     | Character % | `40` |
-    | Attack | `30` ms |
-    | Release | `350` ms |
-    | Mix | `0.90` |
+    | Speed | `25` % |
 
-    Very musical response on instruments with complex transient structures. Long attack preserves pick attack and hammer-on character.
+    Very musical response on instruments with complex transient structures. The slow setting preserves pick attack and hammer-on character.
   </TabItem>
   <TabItem label="Bass Bus">
     | Control | Value |
     |---------|-------|
     | Threshold | `-14` dB |
     | Character % | `60` |
-    | Attack | `10` ms |
-    | Release | `180` ms |
-    | Mix | `1.0` |
+    | Speed | `65` % |
 
     Glues the bass stem together — DI, amp mic, room mic, and any sub or sample layers summed into a coherent low-end foundation. Character adds warmth that helps the different sources blend into a single instrument.
   </TabItem>
@@ -208,13 +197,13 @@ Field-effect transistor compression is associated with fast, aggressive, forward
 
 | Control | Range | Description |
 |---------|-------|-------------|
-| **Input** | dB (integer) | Drive level into the compressor stage. Higher values increase gain reduction and harmonic character. |
-| **Output** | dB (integer) | Makeup gain after compression. Compensate for the level reduction caused by high Input settings. |
-| **Ratio** | 1 – 20 | Compression ratio. At maximum (20:1), behaves as a limiter. |
-| **Attack** | ms (integer) | Gain reduction engagement time. Very fast attacks (1–3 ms) produce the signature FET "all buttons in" density. |
-| **Release** | ms (integer) | Base release time. Overridden by program content when Auto Release is enabled. |
-| **Auto Release** | Toggle | Enables program-dependent release. The release time shortens on sustained loud signals and relaxes on quieter passages, reducing pumping at aggressive settings. |
-| **Mix** | 0.0 – 1.0 | Parallel blend. NY parallel control. |
+| **Input** | -20 to +40 dB | Drive into the compressor. Higher values increase gain reduction and harmonic character. |
+| **Output** | -20 to +20 dB | Makeup gain after compression. |
+| **Ratio** | 4, 8, 12, 20, ALL | Compression ratio. ALL is the all-buttons-in mode, with a fixed 0.02 ms attack. |
+| **Attack** | 0.02 – 0.8 ms | Gain reduction engagement time. |
+| **Release** | 50 – 1100 ms | Recovery time when Auto Release is off. |
+| **Auto Release** | Toggle | Scales the release time with the current depth of gain reduction. |
+| **SC HP** | 20 – 400 Hz | High-pass on the detector. 20 Hz is effectively off. |
 
 ### Quick-Start Settings
 
@@ -225,12 +214,11 @@ Field-effect transistor compression is associated with fast, aggressive, forward
     | Input | `+6` dB |
     | Output | `-4` dB |
     | Ratio | `8` |
-    | Attack | `2` ms |
-    | Release | `45` ms |
+    | Attack | `0.1` ms |
+    | Release | `50` ms |
     | Auto Release | Off |
-    | Mix | `0.70` |
 
-    Fast attack unifies the transient across top mic, bottom mic, room mics, and overhead bleed — all the sources on the snare bus hit as one. Moderate release allows the combined sustain to decay naturally. Compensate output to match bypass level, then increase Mix until the snare bus sits forward in the mix.
+    Fast attack unifies the transient across top mic, bottom mic, room mics, and overhead bleed — all the sources on the snare bus hit as one. Moderate release allows the combined sustain to decay naturally. Compensate output to match bypass level.
   </TabItem>
   <TabItem label="Room Mic Crush">
     | Control | Value |
@@ -238,12 +226,11 @@ Field-effect transistor compression is associated with fast, aggressive, forward
     | Input | `+12` dB |
     | Output | `-8` dB |
     | Ratio | `20` |
-    | Attack | `5` ms |
+    | Attack | `0.4` ms |
     | Release | `120` ms |
     | Auto Release | On |
-    | Mix | `0.45` |
 
-    Extreme compression on room mics blended in parallel for the exaggerated ambient character common in alternative and rock production.
+    Extreme compression on room mics for the exaggerated ambient character common in alternative and rock production.
   </TabItem>
   <TabItem label="Bus Density">
     | Control | Value |
@@ -251,10 +238,9 @@ Field-effect transistor compression is associated with fast, aggressive, forward
     | Input | `+4` dB |
     | Output | `-2` dB |
     | Ratio | `4` |
-    | Attack | `8` ms |
+    | Attack | `0.8` ms |
     | Release | `150` ms |
     | Auto Release | On |
-    | Mix | `0.80` |
 
     Moderate drive with Auto Release keeps the mix breathing while adding the forward, present character that separates FET from cleaner compressor styles.
   </TabItem>
@@ -264,13 +250,11 @@ Field-effect transistor compression is associated with fast, aggressive, forward
 
 ## NY-Style Parallel Compression
 
-The **Mix** control on every model (and Dry/Wet on Classic) implements parallel compression directly in the module — no aux routing required. The compressed signal is mixed beneath the dry signal, bringing up room ambience, sustain, and low-level detail without affecting transient attack, which comes through on the dry path.
+The **Dry/Wet** control on the **Classic** model implements parallel compression directly in the module — no aux routing required. The compressed signal is mixed beneath the dry signal, bringing up room ambience, sustain, and low-level detail without affecting transient attack, which comes through on the dry path. VCA, Optical and FET have no parallel blend.
 
 <Aside type="tip" title="Finding the Blend Point">
-Start Mix (or Dry/Wet) at **0.25** and slowly increase while listening to the subtle space between main elements — room reverb tails, string noise, breathing. Stop when you hear those details "fill in." For drum buses this is typically 0.30–0.50. For mix buses, 0.50–0.75. For sources you want fully processed (e.g., a vocal bus), run Mix at 1.0 and adjust the compressor parameters directly.
+Start Dry/Wet at **0.25** and slowly increase while listening to the subtle space between main elements — room reverb tails, string noise, breathing. Stop when you hear those details "fill in." For drum buses this is typically 0.30–0.50. For mix buses, 0.50–0.75. For sources you want fully processed, run Dry/Wet at 1.0 and adjust Compress directly.
 </Aside>
-
-The technique works with all four models because the underlying principle is circuit-agnostic: a compressed copy adds density and sustain without forcing those qualities onto the transients. The model choice determines the *character* of that compressed copy — from the harmonically rich Classic to the forward, colored FET.
 
 ---
 
