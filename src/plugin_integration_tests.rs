@@ -651,6 +651,83 @@ mod tests {
         );
     }
 
+    /// Auto Gain level-matches the module chain only. Sheen sits after the measurement, so its
+    /// lift survives (ADR-0006).
+    #[cfg(all(feature = "sheen", feature = "api5500"))]
+    #[test]
+    fn test_auto_gain_excludes_sheen() {
+        use nice_plug::prelude::*;
+
+        const SR: f32 = 48_000.0;
+        const BLOCK: usize = 256;
+        // Long enough for the auto-gain smoother (0.9975 per block) to settle.
+        const BLOCKS: usize = 2000;
+
+        /// Output RMS of the last block for a 1 kHz tone, starting from the default state.
+        fn run(state: &str) -> f32 {
+            let mut plugin = BusChannelStrip::default();
+            let config = BufferConfig {
+                sample_rate: SR,
+                min_buffer_size: None,
+                max_buffer_size: BLOCK as u32,
+                process_mode: ProcessMode::Realtime,
+            };
+            let mut ctx = TestContext {
+                transport: Transport::new(SR),
+            };
+            assert!(plugin.initialize(&BusChannelStrip::AUDIO_IO_LAYOUTS[0], &config, &mut ctx));
+            plugin.reset();
+            apply_state_json(&plugin, state, SR);
+
+            let mut rms = 0.0;
+            for b in 0..BLOCKS {
+                let mut l: Vec<f32> = (0..BLOCK)
+                    .map(|i| {
+                        let t = (b * BLOCK + i) as f32 / SR;
+                        0.1 * (core::f32::consts::TAU * 1000.0 * t).sin()
+                    })
+                    .collect();
+                let mut r = l.clone();
+                let mut main = Buffer::default();
+                // SAFETY: the slices outlive the buffer, which is dropped each iteration.
+                unsafe {
+                    main.set_slices(BLOCK, |ss| {
+                        ss.clear();
+                        ss.push(&mut l);
+                        ss.push(&mut r);
+                    });
+                }
+                let mut aux = AuxiliaryBuffers {
+                    inputs: &mut [],
+                    outputs: &mut [],
+                };
+                plugin.process(&mut main, &mut aux, &mut ctx);
+                drop(main);
+                rms = (l.iter().map(|x| x * x).sum::<f32>() / BLOCK as f32).sqrt();
+            }
+            rms
+        }
+
+        let off = run(r#"{"params": {}}"#);
+        let on = run(r#"{"params": {"global_auto_gain": {"bool": true}}}"#);
+        assert!(
+            (on / off - 1.0).abs() < 0.005,
+            "Auto Gain changed the level of a Sheen-only chain: {on} with, {off} without"
+        );
+
+        // It must still compensate the modules before Sheen.
+        let boost =
+            r#""eq_bypass": {"bool": false}, "mf_freq": {"f32": 1000.0}, "mf_gain": {"f32": 12.0}"#;
+        let boosted = run(&format!(r#"{{"params": {{{boost}}}}}"#));
+        let matched = run(&format!(
+            r#"{{"params": {{{boost}, "global_auto_gain": {{"bool": true}}}}}}"#
+        ));
+        assert!(
+            boosted > 2.0 * off && matched < 0.6 * boosted,
+            "EQ boost not compensated: {off} flat, {boosted} boosted, {matched} with Auto Gain"
+        );
+    }
+
     /// ANALYZE SC end to end through `process()`: after the learning window, a 1 kHz sidechain
     /// tone yields a Ready suggestion at 1 kHz on band 2 (the band whose FREQ range contains
     /// 1 kHz and whose default FREQ is nearest); a silent sidechain yields NoSidechain instead of
