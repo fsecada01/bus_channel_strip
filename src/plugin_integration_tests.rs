@@ -856,9 +856,11 @@ mod tests {
         let params = plugin.params.clone();
         let bc = &params.buttercomp2;
         let haas = &params.haas;
-        let off = bc.comp_bypass.as_ptr();
-        // SAFETY: as above.
-        unsafe { off._internal_set_normalized_value(0.0) };
+        // Both modules start bypassed, and a bypassed Haas snaps its smoothers instead of ramping.
+        for off in [bc.comp_bypass.as_ptr(), haas.haas_bypass.as_ptr()] {
+            // SAFETY: as above.
+            unsafe { off._internal_set_normalized_value(0.0) };
+        }
 
         let cases: [(Option<ButterComp2Model>, &[&FloatParam]); 4] = [
             (
@@ -910,6 +912,12 @@ mod tests {
                 Some(_) => plugin.process_module_buttercomp(buf),
                 None => plugin.process_module_haas(buf),
             });
+            if model.is_none() {
+                assert!(
+                    plugin.haas.is_running(),
+                    "Haas must process for this to test anything"
+                );
+            }
             for param in targets {
                 set(param, 0.8, false);
             }
@@ -925,6 +933,55 @@ mod tests {
             }
         }
         assert!(late.is_empty(), "still ramping after one block: {late:#?}");
+    }
+
+    /// While FET Input ramps across a block, the output must stay within what the knob positions
+    /// on the way produce. A gain ramp and a threshold ramp that disagree bump the level mid-ramp.
+    #[test]
+    #[cfg(feature = "buttercomp2")]
+    fn test_fet_input_jump_stays_within_the_levels_on_the_way() {
+        use crate::buttercomp2::{FetCompressor, FetRatio};
+
+        const SR: f32 = 48_000.0;
+        const BLOCK: usize = 256;
+
+        /// Runs `blocks` blocks of a continuous 1 kHz sine and returns the highest output sample.
+        fn run(fet: &mut FetCompressor, input_db: f32, position: &mut usize, blocks: usize) -> f32 {
+            let mut peak = 0.0_f32;
+            for _ in 0..blocks {
+                let mut l: Vec<f32> = (*position..*position + BLOCK)
+                    .map(|n| (std::f32::consts::TAU * 1000.0 * n as f32 / SR).sin())
+                    .collect();
+                let mut r = l.clone();
+                *position += BLOCK;
+                fet.update_parameters(input_db, 0.0, 0.02, 250.0, FetRatio::R20, false, 20.0);
+                run_pultec(&mut l, &mut r, |buf| fet.process(buf));
+                fet.end_block();
+                peak = l.iter().fold(peak, |max, x| max.max(x.abs()));
+            }
+            peak
+        }
+
+        let settled = (-20..=40)
+            .map(|db| {
+                let mut fet = FetCompressor::new(SR);
+                let mut position = 0;
+                run(&mut fet, db as f32, &mut position, 40);
+                run(&mut fet, db as f32, &mut position, 1)
+            })
+            .fold(0.0_f32, f32::max);
+
+        for (from, to) in [(-20.0, 40.0), (40.0, -20.0)] {
+            let mut fet = FetCompressor::new(SR);
+            let mut position = 0;
+            run(&mut fet, from, &mut position, 40);
+            let during = run(&mut fet, to, &mut position, 2);
+            assert!(
+                during <= 1.25 * settled,
+                "{from} to {to} dB played {:.1} dB above any settled knob position",
+                20.0 * (during / settled).log10()
+            );
+        }
     }
 
     /// A gain that moved while the FET compressor was bypassed must apply at once when it comes
