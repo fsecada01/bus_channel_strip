@@ -201,8 +201,8 @@ Field-effect transistor compression is associated with fast, aggressive, forward
 | **Output** | -20 to +20 dB | Makeup gain after compression. |
 | **Ratio** | 4, 8, 12, 20, ALL | Compression ratio. ALL is the all-buttons-in mode, with a fixed 0.02 ms attack. |
 | **Attack** | 0.02 – 0.8 ms | Gain reduction engagement time. |
-| **Release** | 50 – 1100 ms | Recovery time when Auto Release is off. |
-| **Auto Release** | Toggle | Scales the release time with the current depth of gain reduction. |
+| **Release** | 50 – 1100 ms | Recovery time when Auto Release is off. In ALL mode it is always used, blended with a fixed fast release. |
+| **Auto Release** | Toggle | Scales the release time with the current depth of gain reduction. No effect when Ratio is ALL. |
 | **SC HP** | 20 – 400 Hz | High-pass on the detector. 20 Hz is effectively off. |
 
 ### Quick-Start Settings

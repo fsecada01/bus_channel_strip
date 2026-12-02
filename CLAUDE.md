@@ -13,7 +13,7 @@ A multi-module bus channel strip VST plugin built with NIH-Plug and Airwindows-b
 
 **Signal Flow**: `[API5500 EQ] → [ButterComp2] → [Pultec EQ] → [Transformer] → [Haas] → [Punch] → [Sheen]` (default; Dynamic EQ is added from the module library)
 
-The first seven modules occupy reorderable slots driven by the `module_order_*` params. **Sheen** is pinned to the master end of the chain (post-Punch, pre-master-gain) and is not a slot module — it's a chassis-level "polish coat" exposed only via the brushed-brass brand plate that flips into a hidden back view.
+Seven reorderable slots are driven by the `module_order_*` params; the default fills six and leaves slot 7 empty, where Dynamic EQ can be added. **Sheen** is pinned to the master end of the chain (post-Punch, pre-master-gain) and is not a slot module — it's a chassis-level "polish coat" exposed only via the brushed-brass brand plate that flips into a hidden back view.
 
 **Current Status (v1.0.0)**:
 - ✅ ALL 7 SLOT MODULES + SHEEN POLISH STAGE IMPLEMENTED

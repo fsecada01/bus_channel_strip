@@ -19,7 +19,7 @@
 
 Bus Channel Strip is a single plugin that replaces eight inserts on your master or stem bus. Load it once and run your mix through a console EQ, an Airwindows glue compressor, a passive tube EQ, a dynamic EQ with sidechain support, a vintage transformer stage, a psychoacoustic stereo widener, a transparent loudness maximizer, and a hidden master-end **polish coat** — the seven slot modules in any order you like, with the polish coat pinned at the end. The default chain leaves the dynamic EQ out; add it from the module library.
 
-Every module is individually bypassable and fully automatable. Every parameter reads as a clean integer in your DAW's automation lanes. The signal chain has a global bypass that holds the reported latency (see [Global Controls](#global-controls)) and RMS-based Auto Gain compensation so level differences don't fool your ears when you're comparing.
+Every module is individually bypassable and fully automatable. The signal chain has a global bypass that holds the reported latency (see [Global Controls](#global-controls)) and RMS-based Auto Gain compensation so level differences don't fool your ears when you're comparing.
 
 ---
 

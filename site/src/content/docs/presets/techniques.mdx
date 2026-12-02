@@ -57,8 +57,8 @@ Start Dry/Wet at 0.25. Increase while listening to the *bottom* of the mix — t
 | Control | Value |
 |---------|-------|
 | LF Boost Freq | `60 Hz` |
-| LF Boost | `0.55` |
-| LF Cut | `0.42` |
+| LF Boost | `+2.4 dB` |
+| LF Cut | `1.1 dB` |
 
 Simultaneous boost and cut creates the classic tight-but-extended Pultec low end. The two filters interact to form a curve no single filter can produce: sub presence without low-mid bloom.
 
@@ -67,9 +67,9 @@ Simultaneous boost and cut creates the classic tight-but-extended Pultec low end
 | Control | Value |
 |---------|-------|
 | LF Boost Freq | `30 Hz` |
-| LF Boost | `0.25` |
+| LF Boost | `+0.5 dB` |
 | HF Boost Freq | `12 kHz` |
-| HF Boost | `0.38` |
+| HF Boost | `+1.4 dB` |
 | Tube Drive | `0.15` |
 
 ### Guitar Bus Presence
@@ -77,10 +77,10 @@ Simultaneous boost and cut creates the classic tight-but-extended Pultec low end
 | Control | Value |
 |---------|-------|
 | HF Boost Freq | `8 kHz` |
-| HF Boost | `0.45` |
+| HF Boost | `+2.0 dB` |
 | HF Boost BW | `0.60` |
 | HF Cut Freq | `20 kHz` |
-| HF Cut | `0.20` |
+| HF Cut | `0.3 dB` |
 
 ---
 
@@ -182,10 +182,10 @@ Expands presence on transient peaks — when the bus gets loud, the targeted fre
 
 | Control | Value |
 |---------|-------|
-| Clip Mode | `Soft` or `Cubic` |
-| Ceiling | `−0.3 dBFS` |
-| Oversampling | `4×` |
-| Transient Attack | `0.30 – 0.50` |
+| Mode | `Soft` or `Cubic` |
+| Thresh | `−0.3 dB` |
+| Ovsmp | `4×` |
+| Attack | `0.30 – 0.50` |
 | Mix | `1.0` |
 
 ### Parallel Clipping (More Transparent)
@@ -193,7 +193,7 @@ Expands presence on transient peaks — when the bus gets loud, the targeted fre
 | Control | Value |
 |---------|-------|
 | Clip Mode | `Cubic` |
-| Ceiling | `−0.1 dBFS` |
+| Thresh | `−0.1 dB` |
 | Mix | `0.75` |
 
 Blends clipped signal with dry signal. Dry path handles transients; clipped path adds density.

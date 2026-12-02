@@ -15,7 +15,7 @@ Punch is a two-stage loudness processor:
 The key design decision: **transient shaping runs pre-clip**. Post-clip shaping would create time-varying gain modulation that sounds like pumping on every note attack. Pre-clip shaping lets the clipper naturally limit the enhanced peaks.
 
 :::tip[Quick Start]
-For loudness maximization with preserved punch: Clip Mode **Soft**, Threshold **−1.0 dB**, Softness **0.4**, Oversampling **8x**. Attack shaper at **+0.2**, Sustain at **0.0**. This clips peaks cleanly while the transient shaper keeps attack feel intact.
+For loudness maximization with preserved punch: Mode **Soft**, Thresh **−1.0 dB**, Soft **0.5**, Ovsmp **8×**. Attack at **+0.2**, Sustain at **0.0**. This clips peaks while the transient shaper keeps attack feel intact.
 :::
 
 <Aside type="note" title="Default Oversampling">
@@ -30,7 +30,7 @@ The default is **8× oversampling**. Drop to 4× to save CPU, or use 16× for cr
 |---------|-------|-------------|
 | **Mode** | Hard / Soft / Cubic | Waveshaper algorithm (see below). Default Soft. |
 | **Thresh** | −12 – 0 dB | Clip ceiling. Default −1 dB. |
-| **Soft** | 0 – 1 | Knee width for the soft and cubic modes. |
+| **Soft** | 0 – 1 | In Soft and Cubic modes, widens the knee; values below 0.5 act as 0.5. In Hard mode, above 0.01 it blends that share of soft (tanh) clipping into the hard clip. Default 0.3. |
 | **Ovsmp** | 1×, 4×, 8×, 16× | Upsample before clipping, downsample after. Default 8×. |
 | **Attack** | −1 to +1 | Transient attack cut or boost. 0 is neutral. |
 | **Sustain** | −1 to +1 | Sustain cut or boost. 0 is neutral. |
@@ -49,23 +49,25 @@ The default is **8× oversampling**. Drop to 4× to save CPU, or use 16× for cr
 <Tabs>
   <TabItem label="Soft (tanh)">
     ```
-    y = tanh(x / ceiling) × ceiling
+    knee = thresh × (1 − 0.3 × Soft)
+    |x| < knee:  y = x
+    otherwise:   y = tanh(d × x / thresh) / tanh(d) × thresh,  d = 1 + 2 × Soft
     ```
 
-    Smoothest onset, most transparent. Begins softly limiting before the ceiling, adding gentle saturation as levels approach it. Recommended for vocal and acoustic buses, master bus processing, and anywhere transparency is paramount.
+    Passes audio unchanged below the knee and applies a tanh curve above it. The plugin's default mode.
   </TabItem>
   <TabItem label="Cubic">
-    Polynomial waveshaper. Falls between Hard and Soft:
+    Polynomial soft knee. Its knee starts lower than Soft mode's (75% of the threshold against 85% at the default).
 
-    - More headroom before onset than Hard
-    - Harder onset than Soft once ceiling is reached
     - Adds odd-order harmonics (3rd, 5th) characteristic of solid-state saturation
 
-    A good choice for most buses. The plugin's default is Soft.
+    A good choice for most buses.
   </TabItem>
   <TabItem label="Hard">
+    With Soft at 0:
+
     ```
-    y = clip(x, -ceiling, ceiling)
+    y = clip(x, -thresh, thresh)
     ```
 
     Abrupt ceiling — maximum loudness, most aggressive character. Adds strong odd harmonics. Use for rock/metal buses where harmonic grit is appropriate.
@@ -91,7 +93,7 @@ The default is **8× oversampling**. Drop to 4× to save CPU, or use 16× for cr
 
 | Control | Value |
 |---------|-------|
-| Clip Mode | `Soft` or `Cubic` |
+| Mode | `Soft` or `Cubic` |
 | Thresh | `−0.3 dB` |
 | Ovsmp | `8×` |
 | Attack | `0.30 – 0.50` |
