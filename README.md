@@ -19,7 +19,7 @@
 
 Bus Channel Strip is a single plugin that replaces eight inserts on your master or stem bus. Load it once and run your mix through a console EQ, an Airwindows glue compressor, a passive tube EQ, a dynamic EQ with sidechain support, a vintage transformer stage, a psychoacoustic stereo widener, a transparent loudness maximizer, and a hidden master-end **polish coat** — in that order, or in any order you like (the first seven are reorderable; the polish coat is pinned at the end).
 
-Every module is individually bypassable and fully automatable. Every parameter reads as a clean integer in your DAW's automation lanes. The signal chain has a global bypass for zero-latency passthrough and RMS-based Auto Gain compensation so level differences don't fool your ears when you're comparing.
+Every module is individually bypassable and fully automatable. Every parameter reads as a clean integer in your DAW's automation lanes. The signal chain has a latency-matched global bypass and RMS-based Auto Gain compensation so level differences don't fool your ears when you're comparing.
 
 ---
 
@@ -170,7 +170,7 @@ The first seven modules occupy reorderable slots — drag any module's body to s
 
 ## Global Controls
 
-- **Global Bypass** — Engages zero-latency passthrough for the entire chain (including Sheen). Use it for A/B comparisons at a glance.
+- **Global Bypass** — Bypasses the entire chain (including Sheen) while keeping the reported latency, so timing does not shift. Use it for A/B comparisons at a glance.
 - **Auto Gain** — RMS-based output compensation (~5 second time constant) that matches the processed and bypassed levels. Sheen is intentionally excluded from this calculation — auto-comp on a polish stage defeats its purpose.
 - **Module Reordering** — Click and drag any reorderable slot's body to a new position. Drop in the **left third** of a target to insert before, the **middle** to swap, the **right third** to insert after. A live cyan bar (insert) or yellow ring (swap) shows the resolved drop intent before you release. Drop on an empty slot to move there. A floating ghost label tracks the cursor showing what you're moving.
 - **Focus Mode** — Press `1`..`7` to focus a real-module slot (collapses every other slot to a tab so the focused module gets the full chassis width). Press `Esc` to exit.

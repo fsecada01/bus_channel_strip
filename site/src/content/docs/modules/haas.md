@@ -3,7 +3,7 @@ title: Haas
 description: Psychoacoustic stereo widener using M/S encoding and Haas effect comb filtering. Side Comb and Wide Comb modes with Hermite-interpolated delay.
 ---
 
-<span class="module-badge badge-haas">Widener — Position 6</span>
+<span class="module-badge badge-haas">Widener — Position 5</span>
 
 The **Haas module** widens the stereo image using two complementary techniques: M/S (mid/side) processing with independent gain control, and Haas effect comb filtering. It is named after Helmut Haas, whose 1951 doctoral research demonstrated that a short delay (1–40 ms) between the ears causes the brain to perceive a single fused sound, and that the direction and width of that image can be sculpted by controlling the delay and level relationship.
 

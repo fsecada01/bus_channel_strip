@@ -3,7 +3,7 @@ title: Dynamic EQ
 description: 4-band frequency-dependent dynamics with Compress, Expand, and Gate modes. Real-time spectral analyzer.
 ---
 
-<span class="module-badge badge-dyneq">Dynamics — Position 4</span>
+<span class="module-badge badge-dyneq">Dynamics — Not in the default chain</span>
 
 Dynamic EQ combines parametric EQ precision with dynamics reactivity. Each band operates as an **envelope-follower-driven peaking filter** — it only applies equalization when the sidechain level crosses the threshold, proportional to the overage and ratio. The result is EQ that responds to the music rather than being static.
 
