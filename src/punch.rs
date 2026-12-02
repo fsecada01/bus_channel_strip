@@ -277,20 +277,20 @@ fn hard_clip(input: f32, threshold: f32) -> f32 {
     input.clamp(-threshold, threshold)
 }
 
-/// Soft clip using tanh saturation
+/// Soft clip using tanh saturation.
+///
+/// Passes input through up to the knee, then bends towards the threshold. The curve leaves the
+/// knee with the same value and slope (1) as the pass-through, so there is no step or corner.
 #[inline]
 fn soft_clip_tanh(input: f32, threshold: f32, softness: f32) -> f32 {
-    if input.abs() < threshold * (1.0 - softness * 0.3) {
-        // Below knee region - pass through
+    let knee = threshold * (1.0 - softness * 0.3);
+    let level = input.abs();
+    if level <= knee {
         input
     } else {
-        // In saturation region
-        let normalized = input / threshold;
-        let drive = 1.0 + softness * 2.0;
-        let saturated = (normalized * drive).tanh() / drive.tanh();
-        // Clamp to [-1, 1] before scaling: tanh approaches but never reaches 1.0,
-        // but with drive > 1 the division can yield values slightly above 1.0.
-        saturated.clamp(-1.0, 1.0) * threshold
+        let room = (threshold - knee).max(f32::MIN_POSITIVE);
+        let shaped = knee + room * ((level - knee) / room).tanh();
+        shaped.min(threshold).copysign(input)
     }
 }
 
@@ -849,6 +849,39 @@ mod tests {
         let result = soft_clip_tanh(1.5, 1.0, 0.5);
         assert!(result < 1.5); // Should be reduced
         assert!(result > 0.8); // But not too much
+    }
+
+    /// Sweep every clip mode through its knee: no jumps, never over the threshold, never
+    /// falling as the input rises.
+    #[test]
+    fn test_clip_curves_have_no_jumps() {
+        const STEPS: i32 = 20_000;
+        // Cubic mode rises at up to 1.5x just above its knee; the others at up to 1x.
+        for (mode, max_slope) in [
+            (ClipMode::Hard, 1.0_f32),
+            (ClipMode::Soft, 1.0),
+            (ClipMode::Cubic, 1.5),
+        ] {
+            for threshold in [0.1_f32, 0.5, 1.0] {
+                for softness in [0.0_f32, 0.02, 0.3, 0.5, 0.8, 1.0] {
+                    let step = 4.0 * threshold / STEPS as f32;
+                    let mut previous = apply_clipping(-2.0 * threshold, threshold, softness, mode);
+                    for i in 1..=STEPS {
+                        let x = -2.0 * threshold + i as f32 * step;
+                        let y = apply_clipping(x, threshold, softness, mode);
+                        let rise = y - previous;
+                        let at = format!("{mode:?} t={threshold} s={softness} x={x}");
+                        assert!(
+                            rise <= step * max_slope * 1.01 + 1e-6,
+                            "jump {rise} at {at}"
+                        );
+                        assert!(rise >= -1e-6, "falls by {rise} at {at}");
+                        assert!(y.abs() <= threshold + 1e-6, "{y} over threshold at {at}");
+                        previous = y;
+                    }
+                }
+            }
+        }
     }
 
     #[test]
