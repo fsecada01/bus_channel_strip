@@ -904,6 +904,13 @@ mod tests {
             }
             for param in targets {
                 set(param, 0.2, true);
+            }
+            // One block at the old values, so the module is running when the targets move.
+            run_pultec(&mut l, &mut r, |buf| match model {
+                Some(_) => plugin.process_module_buttercomp(buf),
+                None => plugin.process_module_haas(buf),
+            });
+            for param in targets {
                 set(param, 0.8, false);
             }
             run_pultec(&mut l, &mut r, |buf| match model {
@@ -918,5 +925,83 @@ mod tests {
             }
         }
         assert!(late.is_empty(), "still ramping after one block: {late:#?}");
+    }
+
+    /// A gain that moved while the FET compressor was bypassed must apply at once when it comes
+    /// back, not glide down from the old value (a loud burst).
+    #[test]
+    #[cfg(feature = "buttercomp2")]
+    fn test_fet_returns_from_bypass_at_the_current_gain() {
+        use crate::buttercomp2::ButterComp2Model;
+        use nice_plug::prelude::*;
+
+        const SR: f32 = 48_000.0;
+        const BLOCK: usize = 64; // shorter than the 5 ms smoother ramp
+        const LEVEL: f32 = 1e-4; // far below the threshold even with +30 dB of input gain
+
+        fn set(ptr: ParamPtr, normalized: f32) {
+            // SAFETY: the pointer comes from a live plugin's params and outlives the call.
+            unsafe {
+                ptr._internal_set_normalized_value(normalized);
+                ptr._internal_update_smoother(SR, false);
+            }
+        }
+
+        let mut plugin = BusChannelStrip::default();
+        let config = BufferConfig {
+            sample_rate: SR,
+            min_buffer_size: None,
+            max_buffer_size: BLOCK as u32,
+            process_mode: ProcessMode::Realtime,
+        };
+        let mut ctx = TestContext {
+            transport: Transport::new(SR),
+        };
+        assert!(plugin.initialize(&BusChannelStrip::AUDIO_IO_LAYOUTS[0], &config, &mut ctx));
+        plugin.reset();
+
+        let params = plugin.params.clone();
+        let bc = &params.buttercomp2;
+        let model = bc.comp_model.as_ptr();
+        // SAFETY: as above.
+        let fet = unsafe { model.preview_normalized(ButterComp2Model::Fet.to_index() as f32) };
+        set(model, fet);
+        set(bc.comp_bypass.as_ptr(), 0.0);
+        set(
+            bc.fet_output_db.as_ptr(),
+            bc.fet_output_db.preview_normalized(0.0),
+        );
+        set(
+            bc.fet_input_db.as_ptr(),
+            bc.fet_input_db.preview_normalized(30.0),
+        );
+
+        let block = |plugin: &mut BusChannelStrip| {
+            let (mut l, mut r) = (vec![LEVEL; BLOCK], vec![LEVEL; BLOCK]);
+            run_pultec(&mut l, &mut r, |buf| plugin.process_module_buttercomp(buf));
+            plugin.end_module_block(BLOCK);
+            l
+        };
+        for _ in 0..20 {
+            block(&mut plugin);
+        }
+
+        set(bc.comp_bypass.as_ptr(), 1.0);
+        set(
+            bc.fet_input_db.as_ptr(),
+            bc.fet_input_db.preview_normalized(0.0),
+        );
+        block(&mut plugin);
+        set(bc.comp_bypass.as_ptr(), 0.0);
+
+        let back = block(&mut plugin);
+        let peak = back.iter().fold(0.0_f32, |max, x| max.max(x.abs()));
+        // The latency-matched dry path overshoots about 6 % when a constant signal restarts from
+        // silence, whatever the gains are; a stale gain is many times larger.
+        assert!(
+            peak <= 1.2 * LEVEL,
+            "played {} dB above the current gain",
+            20.0 * (peak / LEVEL).log10()
+        );
     }
 }

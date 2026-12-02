@@ -320,6 +320,20 @@ impl HaasModule {
         self.trim_ramp.finish();
     }
 
+    /// Call once at the end of every plugin block, whether or not `process` ran.
+    pub fn end_block(&mut self) {
+        self.mid_ramp.end_block();
+        self.side_ramp.end_block();
+        self.depth_ramp.end_block();
+        self.mix_ramp.end_block();
+        self.trim_ramp.end_block();
+    }
+
+    /// False if `process` did not run in the previous block.
+    pub fn is_running(&self) -> bool {
+        self.mix_ramp.is_running()
+    }
+
     /// Zero all delay buffers and reset smoothed state. Safe from the audio
     /// thread — no allocation.
     pub fn reset(&mut self) {
