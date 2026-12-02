@@ -122,9 +122,7 @@ pub struct FetCompressor {
     // Linear gain values derived from dB params.
     input_gain_linear: f32,
     output_gain_linear: f32,
-    // The two gains above are this block's targets; `process` ramps to them. The threshold is
-    // `-input_db`, so it ramps with the input gain.
-    threshold_ramp: BlockRamp,
+    // The two gains above are this block's targets; `process` ramps to them.
     input_ramp: BlockRamp,
     output_ramp: BlockRamp,
     // Detection-path high-pass filter — stops kick/bass from triggering GR.
@@ -168,7 +166,6 @@ impl FetCompressor {
             cached_auto_release: false,
             input_gain_linear: 1.0,
             output_gain_linear: 1.0,
-            threshold_ramp: BlockRamp::default(),
             input_ramp: BlockRamp::default(),
             output_ramp: BlockRamp::default(),
             sc_hp_l: DirectForm1::<f32>::new(flat_hp),
@@ -242,7 +239,6 @@ impl FetCompressor {
 
     /// Reset all envelope state. May be called from the audio thread (no allocation).
     pub fn reset(&mut self) {
-        self.threshold_ramp.reset();
         self.input_ramp.reset();
         self.output_ramp.reset();
         self.envelope_db = 0.0;
@@ -261,7 +257,6 @@ impl FetCompressor {
     pub fn end_block(&mut self) {
         self.sat_dry_l.end_block();
         self.sat_dry_r.end_block();
-        self.threshold_ramp.end_block();
         self.input_ramp.end_block();
         self.output_ramp.end_block();
     }
@@ -440,7 +435,6 @@ impl FetCompressor {
     /// `AUDIO_IO_LAYOUTS` declaration which specifies a stereo main output).
     pub fn process(&mut self, buffer: &mut Buffer) {
         let samples = buffer.samples();
-        self.threshold_ramp.begin(-self.cached_input_db, samples);
         self.input_ramp.begin(self.input_gain_linear, samples);
         self.output_ramp.begin(self.output_gain_linear, samples);
         for mut frame in buffer.iter_samples() {
@@ -449,14 +443,20 @@ impl FetCompressor {
             if let (Some(l), Some(r)) = (iter.next(), iter.next()) {
                 let input_gain = self.input_ramp.advance();
                 let output_gain = self.output_ramp.advance();
-                let threshold = self.threshold_ramp.advance();
+                // The threshold is `-input_db`. While the gain ramps it must come from the gain
+                // actually applied: a separate ramp in dB disagrees with a linear-amplitude one
+                // and bumps the level mid-ramp.
+                let threshold = if input_gain == self.input_gain_linear {
+                    -self.cached_input_db
+                } else {
+                    -20.0 * input_gain.log10()
+                };
                 let (out_l, out_r) =
                     self.process_sample_with(*l, *r, input_gain, output_gain, threshold);
                 *l = out_l;
                 *r = out_r;
             }
         }
-        self.threshold_ramp.finish();
         self.input_ramp.finish();
         self.output_ramp.finish();
     }
