@@ -1294,10 +1294,23 @@ impl Plugin for BusChannelStrip {
             self.punch.process_bypassed(buffer);
         }
 
-        // 6.5) Sheen — pinned master-end polish coat. Always last in the
-        // chain (post-Punch, pre-master-gain). Excluded from auto-gain
-        // intentionally per ADR-0006: auto-comp on a polish
-        // stage defeats its purpose. Param state is forwarded once per
+        // 6.5) Auto-gain measurement. Taken before Sheen so the polish stage's lift is not
+        // compensated away (ADR-0006). The correction is applied after Sheen, which leaves the
+        // level that drives Sheen's WARMTH stage unaffected by Auto Gain.
+        if auto_gain_enabled {
+            let post_rms = rms_linear(buffer.as_slice());
+            if post_rms > 1e-6 {
+                let target = (pre_rms / post_rms).clamp(AUTO_GAIN_MIN, AUTO_GAIN_MAX);
+                self.auto_gain_correction = self.auto_gain_correction * AUTO_GAIN_SMOOTH
+                    + target * (1.0 - AUTO_GAIN_SMOOTH);
+            }
+        } else {
+            // Reset to unity so re-enabling starts smoothly from 1.0.
+            self.auto_gain_correction = 1.0;
+        }
+
+        // 7) Sheen — pinned master-end polish coat. Always last in the
+        // chain (post-Punch, pre-master-gain). Param state is forwarded once per
         // buffer; the module compares against its cache and only
         // regenerates filter coefficients when a slider actually moved.
         //
@@ -1333,26 +1346,16 @@ impl Plugin for BusChannelStrip {
             }
         }
 
-        // 7) Auto-gain compensation (before master trim so it doesn't fight the user's gain knob).
+        // 8) Auto-gain correction (before master trim so it doesn't fight the user's gain knob).
         if auto_gain_enabled {
-            let post_rms = rms_linear(buffer.as_slice());
-            if post_rms > 1e-6 {
-                let target = (pre_rms / post_rms).clamp(AUTO_GAIN_MIN, AUTO_GAIN_MAX);
-                self.auto_gain_correction = self.auto_gain_correction * AUTO_GAIN_SMOOTH
-                    + target * (1.0 - AUTO_GAIN_SMOOTH);
-            }
-            // Apply smoothed correction.
             for ch in buffer.as_slice() {
-                for s in ch.iter_mut() {
-                    *s *= self.auto_gain_correction;
+                for sample in ch.iter_mut() {
+                    *sample *= self.auto_gain_correction;
                 }
             }
-        } else {
-            // Reset to unity so re-enabling starts smoothly from 1.0.
-            self.auto_gain_correction = 1.0;
         }
 
-        // 8) Master output trim (intentional user gain, always last).
+        // 9) Master output trim (intentional user gain, always last).
         for channel_samples in buffer.iter_samples() {
             let gain = self.params.global.gain.smoothed.next();
             for sample in channel_samples {
