@@ -262,7 +262,7 @@ Transient detection occurs **before** the clipper to avoid post-clip gain modula
 | Punch Bypass | `punch_bypass` | on/off | on | — | **Bypassed by default.** Enable intentionally |
 | Clip Threshold | `punch_threshold` | -12 to 0 | -1 | dB | Clip ceiling. The -1 dB default leaves about 1 dB of DAC/intersample headroom |
 | Clip Mode | `punch_clip_mode` | enum | Soft | — | Variants: `Hard`, `Soft`, `Cubic`. `Soft` is a tanh curve and `Cubic` a polynomial knee |
-| Softness | `punch_softness` | 0–1 | 0.3 | — | Soft/cubic clip knee width |
+| Softness | `punch_softness` | 0–1 | 0.3 | — | Soft and Cubic: knee width, with values below 0.5 acting as 0.5. Hard: above 0.01, blends that share of soft clipping into the hard clip |
 | Oversampling | `punch_oversampling` | enum | 8x | — | Variants: `1x`, `4x`, `8x`, `16x`. There is no 2x option |
 
 ### Transient Shaper Section
