@@ -226,6 +226,67 @@ pub mod shaping_fns {
     }
 }
 
+/// A value that is updated once per block, applied as a linear ramp over that block so it does
+/// not step. The first block after `new`, `reset` or a block the module sat out starts at its
+/// target.
+#[cfg(any(feature = "buttercomp2", feature = "haas"))]
+#[derive(Clone, Copy, Default)]
+pub struct BlockRamp {
+    value: f32,
+    target: f32,
+    step: f32,
+    primed: bool,
+    fed: bool,
+}
+
+#[cfg(any(feature = "buttercomp2", feature = "haas"))]
+impl BlockRamp {
+    /// Call before the sample loop with this block's target and length.
+    pub fn begin(&mut self, target: f32, samples: usize) {
+        // A zero-length block plays nothing, so it must not move the ramp.
+        if samples == 0 {
+            return;
+        }
+        self.fed = true;
+        if !self.primed {
+            self.value = target;
+            self.primed = true;
+        }
+        self.target = target;
+        self.step = (target - self.value) / samples as f32;
+    }
+
+    /// The value for the next sample.
+    #[inline]
+    pub fn advance(&mut self) -> f32 {
+        self.value += self.step;
+        self.value
+    }
+
+    /// Call after the sample loop; removes accumulated rounding error.
+    pub fn finish(&mut self) {
+        self.value = self.target;
+    }
+
+    pub fn reset(&mut self) {
+        self.primed = false;
+    }
+
+    /// Call once at the end of every plugin block. A block that never called `begin` means the
+    /// module sat out, so the old value is stale and is dropped.
+    pub fn end_block(&mut self) {
+        if !self.fed {
+            self.primed = false;
+        }
+        self.fed = false;
+    }
+
+    /// False until the first block, and again after a block the module sat out.
+    pub fn is_running(&self) -> bool {
+        self.primed
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::shaping_fns::*;

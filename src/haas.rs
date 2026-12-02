@@ -20,6 +20,7 @@
 //! No EQ, no saturation, no bass enhancement. Those belong to API5500,
 //! Pultec, and Transformer respectively. Haas is a clean spatial tool.
 
+use crate::shaping::BlockRamp;
 use nice_plug::buffer::Buffer;
 use nice_plug::prelude::Enum;
 
@@ -126,6 +127,13 @@ pub struct HaasModule {
     // Pre-computed per-buffer so process() is multiply-free on this.
     output_trim: f32,
 
+    // The gains, depth, mix and trim above are this block's targets; these ramp to them.
+    mid_ramp: BlockRamp,
+    side_ramp: BlockRamp,
+    depth_ramp: BlockRamp,
+    mix_ramp: BlockRamp,
+    trim_ramp: BlockRamp,
+
     // Anti-denormal dither sign flip per sample.
     denormal_sign: f32,
 }
@@ -152,6 +160,11 @@ impl HaasModule {
             comb_mode: CombMode::SideComb,
             mix: 1.0,
             output_trim: 1.0,
+            mid_ramp: BlockRamp::default(),
+            side_ramp: BlockRamp::default(),
+            depth_ramp: BlockRamp::default(),
+            mix_ramp: BlockRamp::default(),
+            trim_ramp: BlockRamp::default(),
             denormal_sign: 1.0,
         }
     }
@@ -198,6 +211,13 @@ impl HaasModule {
         // This module used to write MXCSR itself, which also left DAZ set on the
         // host's audio thread after the plugin returned.
 
+        let samples = buffer.samples();
+        self.mid_ramp.begin(self.mid_gain, samples);
+        self.side_ramp.begin(self.side_gain, samples);
+        self.depth_ramp.begin(self.comb_depth, samples);
+        self.mix_ramp.begin(self.mix, samples);
+        self.trim_ramp.begin(self.output_trim, samples);
+
         for mut frame in buffer.iter_samples() {
             let mut iter = frame.iter_mut();
             // Stereo bus — 2 channels are guaranteed by the plugin layout
@@ -224,8 +244,11 @@ impl HaasModule {
             // M/S encode with user-facing gains baked in so downstream math
             // treats mid/side as the processed quantities, not the raw
             // mid/side components.
-            let mid = (in_l + in_r) * 0.5 * self.mid_gain;
-            let side = (in_l - in_r) * 0.5 * self.side_gain;
+            let comb_depth = self.depth_ramp.advance();
+            let mix = self.mix_ramp.advance();
+            let output_trim = self.trim_ramp.advance();
+            let mid = (in_l + in_r) * 0.5 * self.mid_ramp.advance();
+            let side = (in_l - in_r) * 0.5 * self.side_ramp.advance();
 
             // Write current frame into all four delay lines. The denormal
             // dither alternates sign per sample so it DC-averages to zero
@@ -250,17 +273,14 @@ impl HaasModule {
                         self.write_pos,
                         self.smoothed_delay_samples,
                     );
-                    (
-                        side_delayed_l * self.comb_depth,
-                        side_delayed_r * self.comb_depth,
-                    )
+                    (side_delayed_l * comb_depth, side_delayed_r * comb_depth)
                 }
                 CombMode::WideComb => {
                     // Hard-clamp depth for this mode. At depth=1.0 the
                     // per-channel peak would scale by 2× worst case; the
                     // 0.5 cap holds it at 1.5× (≈ +3.5 dB) before
                     // `output_trim` scales it back.
-                    let effective_depth = self.comb_depth.min(0.5);
+                    let effective_depth = comb_depth.min(0.5);
                     let x_l = hermite4_read(
                         &self.delay_in_l,
                         self.write_pos,
@@ -282,16 +302,36 @@ impl HaasModule {
 
             // Linear dry/wet blend. Equal-power would over-boost correlated
             // material near mix=0.5.
-            let trimmed_l = wide_l * self.output_trim;
-            let trimmed_r = wide_r * self.output_trim;
-            *l_ref = in_l + (trimmed_l - in_l) * self.mix;
-            *r_ref = in_r + (trimmed_r - in_r) * self.mix;
+            let trimmed_l = wide_l * output_trim;
+            let trimmed_r = wide_r * output_trim;
+            *l_ref = in_l + (trimmed_l - in_l) * mix;
+            *r_ref = in_r + (trimmed_r - in_r) * mix;
 
             // Advance the write pointer. Mask wrap is cheaper than `%` on
             // a non-const divisor and works because DELAY_BUF_LEN is a
             // power of two.
             self.write_pos = (self.write_pos + 1) & DELAY_MASK;
         }
+
+        self.mid_ramp.finish();
+        self.side_ramp.finish();
+        self.depth_ramp.finish();
+        self.mix_ramp.finish();
+        self.trim_ramp.finish();
+    }
+
+    /// Call once at the end of every plugin block, whether or not `process` ran.
+    pub fn end_block(&mut self) {
+        self.mid_ramp.end_block();
+        self.side_ramp.end_block();
+        self.depth_ramp.end_block();
+        self.mix_ramp.end_block();
+        self.trim_ramp.end_block();
+    }
+
+    /// False if `process` did not run in the previous block.
+    pub fn is_running(&self) -> bool {
+        self.mix_ramp.is_running()
     }
 
     /// Zero all delay buffers and reset smoothed state. Safe from the audio
@@ -312,6 +352,11 @@ impl HaasModule {
         self.write_pos = 0;
         self.smoothed_delay_samples = self.target_delay_samples;
         self.smoothed_xtalk_samples = self.target_xtalk_samples;
+        self.mid_ramp.reset();
+        self.side_ramp.reset();
+        self.depth_ramp.reset();
+        self.mix_ramp.reset();
+        self.trim_ramp.reset();
         self.denormal_sign = 1.0;
     }
 
@@ -975,5 +1020,55 @@ mod tests {
         }
         let denom = (den_a * den_b).sqrt().max(1.0e-12);
         num / denom
+    }
+
+    /// A value that changes between two blocks must glide across the block, not step: a step on a
+    /// gain clicks. Constant input makes any jump in the output visible.
+    #[test]
+    fn parameter_changes_ramp_across_the_block() {
+        const N: usize = 256;
+        // (name, mid_gain, side_gain, comb_depth, mix) before and after.
+        let base = (1.0_f32, 1.0_f32, 0.5_f32, 1.0_f32);
+        let cases = [
+            ("mid gain", base, (2.0, 1.0, 0.5, 1.0)),
+            ("side gain", base, (1.0, 2.0, 0.5, 1.0)),
+            ("comb depth", base, (1.0, 1.0, 1.0, 1.0)),
+            ("mix", base, (1.0, 1.0, 0.5, 0.0)),
+        ];
+        for (name, from, to) in cases {
+            let mut haas = HaasModule::new(SR);
+            let set = |haas: &mut HaasModule, p: (f32, f32, f32, f32)| {
+                haas.update_parameters(p.0, p.1, p.2, 7.0, CombMode::SideComb, p.3);
+            };
+            let run = |haas: &mut HaasModule| {
+                let mut buf = StereoBuf::new(N);
+                buf.data_l.fill(0.5);
+                buf.data_r.fill(0.3);
+                buf.process_through(haas);
+                (buf.data_l, buf.data_r)
+            };
+            set(&mut haas, from);
+            let mut before = run(&mut haas);
+            for _ in 0..16 {
+                before = run(&mut haas); // fill the delay lines
+            }
+            set(&mut haas, to);
+            let after = [run(&mut haas), run(&mut haas), run(&mut haas)];
+
+            for (channel, start) in [before.0[N - 1], before.1[N - 1]].into_iter().enumerate() {
+                let mut samples = vec![start];
+                for block in &after {
+                    samples.extend_from_slice(if channel == 0 { &block.0 } else { &block.1 });
+                }
+                let total = (samples[samples.len() - 1] - start).abs();
+                let largest = samples
+                    .windows(2)
+                    .fold(0.0_f32, |max, w| max.max((w[1] - w[0]).abs()));
+                assert!(
+                    largest <= 0.05 * total + 1e-6,
+                    "{name}, channel {channel}: step of {largest} in a change of {total}"
+                );
+            }
+        }
     }
 }

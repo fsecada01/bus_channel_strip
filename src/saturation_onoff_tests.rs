@@ -363,7 +363,7 @@ const LOUD_HZ: f32 = 440.0;
 const CHECK_SAMPLES: usize = 24; // oversampler latency is 16.5 (4x) / 11 (2x), plus a few
 
 /// Drive `run(plugin, block, stage_on)` through: loud audio with the stage on, a skipped gap
-/// (only the plugin's per-block `end_saturation_block`, exactly what `process()` does for a
+/// (only the plugin's per-block `end_module_block`, exactly what `process()` does for a
 /// module that did not run), then the stage off with silence in. Returns the first
 /// `CHECK_SAMPLES` output samples of the resumed block.
 ///
@@ -383,14 +383,14 @@ fn resume_after_skip(
             .map(|n| amp * (w * (b * BLOCK + n) as f32).sin())
             .collect();
         run(&mut plugin, &mut blk, true);
-        plugin.end_saturation_block(BLOCK);
+        plugin.end_module_block(BLOCK);
     }
     for _ in 0..SKIPPED_BLOCKS {
-        plugin.end_saturation_block(BLOCK);
+        plugin.end_module_block(BLOCK);
     }
     let mut silence = vec![0.0_f32; BLOCK];
     run(&mut plugin, &mut silence, false);
-    plugin.end_saturation_block(BLOCK);
+    plugin.end_module_block(BLOCK);
     silence.truncate(CHECK_SAMPLES);
     silence
 }
@@ -477,7 +477,7 @@ fn fed_every_block_is_never_invalidated() {
             .fet_compressor
             .update_parameters(0.0, 0.0, 0.1, 100.0, FetRatio::R20, false, 20.0);
         through_buffer(blk, |b| plugin.fet_compressor.process(b));
-        plugin.end_saturation_block(BLOCK);
+        plugin.end_module_block(BLOCK);
     }
     // Stage off: output is the input delayed by 16.5 samples (below the compressor threshold
     // at 0 dBFS the gain is unity), so it must track a sine delayed by `latency`.

@@ -105,6 +105,27 @@ mod styles;
 #[cfg(feature = "gui")]
 mod ui_assets;
 
+/// Value of a smoothed parameter that is read once per block. Advances the smoother by the whole
+/// block: `next()` moves a single sample, so calling it per block stretched a 5 ms ramp over about
+/// 240 blocks. Values that would click when they step (gains, depth, mix) are also ramped across
+/// the block inside their module (`shaping::BlockRamp`).
+#[cfg(any(feature = "buttercomp2", feature = "haas"))]
+#[inline]
+fn block_smoothed(param: &FloatParam, samples: usize) -> f32 {
+    param.smoothed.next_step(samples.max(1) as u32)
+}
+
+/// Smoothers only advance while their module is fed. After a block the module sat out, jump to
+/// the current values so it does not come back gliding from old ones.
+#[cfg(any(feature = "buttercomp2", feature = "haas"))]
+fn resume_smoothers(running: bool, params: &[&FloatParam]) {
+    if !running {
+        for param in params {
+            param.smoothed.reset(param.value());
+        }
+    }
+}
+
 /// Compute RMS across all channels from a slice-of-slices buffer view.
 /// Allocation-free; safe to call on the audio thread.
 fn rms_linear(channels: &[&mut [f32]]) -> f32 {
@@ -418,6 +439,7 @@ impl BusChannelStrip {
                 .store(0.0_f32.to_bits(), Ordering::Relaxed);
             return;
         }
+        let samples = buffer.samples();
         let gr_db = match self.params.buttercomp2.comp_model.value() {
             ButterComp2Model::Classic => {
                 self.compressor.update_parameters(
@@ -430,31 +452,46 @@ impl BusChannelStrip {
                 self.compressor.get_gain_reduction_db()
             }
             ButterComp2Model::Vca => {
+                let p = &self.params.buttercomp2;
+                resume_smoothers(
+                    self.vca_compressor.is_running(),
+                    &[&p.vca_thresh, &p.vca_ratio, &p.vca_atk, &p.vca_rel],
+                );
                 self.vca_compressor.update_parameters(
-                    self.params.buttercomp2.vca_thresh.smoothed.next(),
-                    self.params.buttercomp2.vca_ratio.smoothed.next(),
-                    self.params.buttercomp2.vca_atk.smoothed.next(),
-                    self.params.buttercomp2.vca_rel.smoothed.next(),
+                    block_smoothed(&self.params.buttercomp2.vca_thresh, samples),
+                    block_smoothed(&self.params.buttercomp2.vca_ratio, samples),
+                    block_smoothed(&self.params.buttercomp2.vca_atk, samples),
+                    block_smoothed(&self.params.buttercomp2.vca_rel, samples),
                     self.params.buttercomp2.comp_sc_hp_freq.value(),
                 );
                 self.vca_compressor.process(buffer);
                 self.vca_compressor.get_gain_reduction_db()
             }
             ButterComp2Model::Optical => {
-                let thresh = self.params.buttercomp2.opt_thresh.smoothed.next();
-                let speed = self.params.buttercomp2.opt_speed.smoothed.next();
-                let char_v = self.params.buttercomp2.opt_char.smoothed.next();
+                let thresh = block_smoothed(&self.params.buttercomp2.opt_thresh, samples);
+                let speed = block_smoothed(&self.params.buttercomp2.opt_speed, samples);
+                let char_v = block_smoothed(&self.params.buttercomp2.opt_char, samples);
                 self.optical_compressor
                     .update_parameters(thresh, speed, char_v);
                 self.optical_compressor.process(buffer, thresh);
                 self.optical_compressor.get_gain_reduction_db()
             }
             ButterComp2Model::Fet => {
+                let p = &self.params.buttercomp2;
+                resume_smoothers(
+                    self.fet_compressor.is_running(),
+                    &[
+                        &p.fet_input_db,
+                        &p.fet_output_db,
+                        &p.fet_attack_ms,
+                        &p.fet_release_ms,
+                    ],
+                );
                 self.fet_compressor.update_parameters(
-                    self.params.buttercomp2.fet_input_db.smoothed.next(),
-                    self.params.buttercomp2.fet_output_db.smoothed.next(),
-                    self.params.buttercomp2.fet_attack_ms.smoothed.next(),
-                    self.params.buttercomp2.fet_release_ms.smoothed.next(),
+                    block_smoothed(&self.params.buttercomp2.fet_input_db, samples),
+                    block_smoothed(&self.params.buttercomp2.fet_output_db, samples),
+                    block_smoothed(&self.params.buttercomp2.fet_attack_ms, samples),
+                    block_smoothed(&self.params.buttercomp2.fet_release_ms, samples),
                     self.params.buttercomp2.fet_ratio.value(),
                     self.params.buttercomp2.fet_auto_release.value(),
                     self.params.buttercomp2.comp_sc_hp_freq.value(),
@@ -505,7 +542,10 @@ impl BusChannelStrip {
     /// model, global bypass) did not feed its rings, and `SatDryPath::end_block` marks exactly
     /// those stale so they never replay old audio on return. Nothing here depends on which skip
     /// path was taken, so a new one cannot forget to invalidate.
-    fn end_saturation_block(&mut self, samples: usize) {
+    ///
+    /// The same call lets the parameter ramps of the compressors and Haas see which of them sat
+    /// the block out.
+    fn end_module_block(&mut self, samples: usize) {
         // A zero-length block feeds nothing from any module; it is not a skip.
         if samples == 0 {
             return;
@@ -516,6 +556,10 @@ impl BusChannelStrip {
         self.pultec.end_block();
         #[cfg(feature = "buttercomp2")]
         self.fet_compressor.end_block();
+        #[cfg(feature = "buttercomp2")]
+        self.vca_compressor.end_block();
+        #[cfg(feature = "haas")]
+        self.haas.end_block();
         #[cfg(feature = "sheen")]
         self.sheen.end_block();
     }
@@ -839,15 +883,26 @@ impl BusChannelStrip {
 
     #[cfg(feature = "haas")]
     fn process_module_haas(&mut self, buffer: &mut Buffer) {
-        let mid_gain = util::db_to_gain(self.params.haas.haas_mid_gain.smoothed.next());
-        let side_gain = util::db_to_gain(self.params.haas.haas_side_gain.smoothed.next());
+        let samples = buffer.samples();
+        let p = &self.params.haas;
+        resume_smoothers(
+            self.haas.is_running(),
+            &[
+                &p.haas_mid_gain,
+                &p.haas_side_gain,
+                &p.haas_comb_depth,
+                &p.haas_mix,
+            ],
+        );
+        let mid_gain = util::db_to_gain(block_smoothed(&self.params.haas.haas_mid_gain, samples));
+        let side_gain = util::db_to_gain(block_smoothed(&self.params.haas.haas_side_gain, samples));
         self.haas.update_parameters(
             mid_gain,
             side_gain,
-            self.params.haas.haas_comb_depth.smoothed.next(),
+            block_smoothed(&self.params.haas.haas_comb_depth, samples),
             self.params.haas.haas_comb_time.value(),
             self.params.haas.haas_comb_mode.value(),
-            self.params.haas.haas_mix.smoothed.next(),
+            block_smoothed(&self.params.haas.haas_mix, samples),
         );
         if !self.params.haas.haas_bypass.value() {
             self.haas.process(buffer);
@@ -1235,7 +1290,7 @@ impl Plugin for BusChannelStrip {
             if self.punch_engaged() {
                 self.punch.process_bypassed(buffer);
             }
-            self.end_saturation_block(buffer.samples());
+            self.end_module_block(buffer.samples());
             return ProcessStatus::Normal;
         }
 
@@ -1358,7 +1413,7 @@ impl Plugin for BusChannelStrip {
             .probe
             .note_stage_peak(8, diagnostics::peak(buffer.as_slice_immutable()));
 
-        self.end_saturation_block(buffer.samples());
+        self.end_module_block(buffer.samples());
         ProcessStatus::Normal
     }
 }
