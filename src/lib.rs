@@ -1291,6 +1291,9 @@ impl Plugin for BusChannelStrip {
                 self.punch.process_bypassed(buffer);
             }
             self.end_module_block(buffer.samples());
+            // The input trim sits out global bypass; do not let it come back gliding.
+            let input_gain = &self.params.global.input_gain;
+            input_gain.smoothed.reset(input_gain.value());
             return ProcessStatus::Normal;
         }
 
@@ -1301,6 +1304,15 @@ impl Plugin for BusChannelStrip {
         } else {
             0.0
         };
+
+        // Input trim. After the Auto Gain reference, so Auto Gain level-matches the output to the
+        // untrimmed signal, which is what global bypass plays.
+        for channel_samples in buffer.iter_samples() {
+            let gain = self.params.global.input_gain.smoothed.next();
+            for sample in channel_samples {
+                *sample *= gain;
+            }
+        }
 
         // Dispatch modules in user-chosen order.
         // Duplicates are deduplicated: if the user puts API5500

@@ -565,13 +565,14 @@ impl Model for Data {
                 // The host rescan this triggers flows back to us as
                 // `RawParamEvent::ParametersChanged`, which bumps
                 // `params_gen` and refreshes every bound widget.
+                let preset = Arc::new((**preset).clone().with_added_params());
                 let state = PluginState {
                     version: env!("CARGO_PKG_VERSION").to_string(),
                     params: preset.params.clone(),
                     fields: BTreeMap::new(),
                 };
                 self.gui_context.set_state(state);
-                self.loaded_preset.set(Some(preset.clone()));
+                self.loaded_preset.set(Some(preset));
             }
 
             AppEvent::SaveUserPreset => {
@@ -1407,6 +1408,8 @@ pub(crate) fn create(
             HStack::new(cx, |cx| {
                 build_library_sidebar(cx);
 
+                build_gain_strip(cx, "IN", |p| &p.global.input_gain);
+
                 ScrollView::new(cx, |cx| {
                     HStack::new(cx, |cx| {
                         for slot_idx in 0..7_usize {
@@ -1424,6 +1427,8 @@ pub(crate) fn create(
                 .class("strip-scroll")
                 .height(Stretch(1.0))
                 .width(Stretch(1.0));
+
+                build_gain_strip(cx, "OUT", |p| &p.global.gain);
 
                 // Preset browser panel (issue #21) — right-hand column,
                 // hidden by default. Toggled by the header's preset pill.
@@ -1955,22 +1960,39 @@ fn create_master_section(cx: &mut Context) {
         .gap(Pixels(4.0))
         .top(Pixels(0.0))
         .bottom(Pixels(0.0));
-
-        // The fader column is width(Stretch(1.0)), so this row needs a fixed width to stretch
-        // against (an Auto row collapses it to zero).
-        components::create_fader(
-            cx,
-            "MASTER",
-            crate::tooltips::NO_TOOLTIP,
-            crate::fader::FaderShape::WideShort,
-            crate::fader::FaderCap::Red,
-            &params,
-            |p| &p.global.gain,
-        );
     })
     .class("master-controls")
-    .width(Pixels(260.0))
-    .gap(Pixels(8.0));
+    .width(Auto);
+}
+
+// ============================================================================
+// Gain strips
+// ============================================================================
+
+/// Width of the fixed IN and OUT strips at the ends of the rack.
+const GAIN_STRIP_WIDTH_PX: f32 = 72.0;
+
+/// A fixed column at one end of the rack holding that end's gain trim. It sits outside the rack's
+/// scroll view, so both trims stay in reach however far the rack is scrolled.
+fn build_gain_strip<F>(cx: &mut Context, title: &'static str, param_map: F)
+where
+    F: 'static + Clone + Copy + Send + Sync + Fn(&Arc<BusChannelStripParams>) -> &FloatParam,
+{
+    VStack::new(cx, move |cx| {
+        let params = cx.data::<Data>().params.clone();
+        Label::new(cx, title).class("gain-strip-title");
+        components::create_knob(
+            cx,
+            "GAIN",
+            crate::tooltips::NO_TOOLTIP,
+            crate::knob::KnobKind::Gain,
+            &params,
+            param_map,
+        );
+    })
+    .class("gain-strip")
+    .width(Pixels(GAIN_STRIP_WIDTH_PX))
+    .height(Stretch(1.0));
 }
 
 // ============================================================================
