@@ -1250,26 +1250,61 @@ mod tests {
         }
     }
 
-    /// Auto Gain compensates the input trim, so a trim changed during global bypass must
-    /// not return with the old compensation.
+    /// Auto Gain compensates the input trim, so however the trim changed during global bypass,
+    /// nothing may return with the old compensation. That includes the bypass-era audio still in
+    /// a latency-compensating delay.
     #[test]
     fn test_auto_gain_returns_from_global_bypass_matched_to_the_new_trim() {
-        for (before, after) in [(db(12.0), 1.0), (1.0, db(12.0))] {
-            let state = format!(
-                r#"{EMPTY_CHAIN}, "global_auto_gain": {{"bool": true}},
-                    "input_gain": {{"f32": {before}}}"#
-            );
-            let mut rig = Rig::new(&state);
-            rig.run(4000);
-            rig.set("global_bypass", 1.0);
-            rig.run(4);
-            rig.set("input_gain", after);
-            rig.run(4);
-            rig.set("global_bypass", 0.0);
-            let (input, output) = rig.block();
-            let ratio = rms(&output) / rms(&input);
-            assert!((ratio - 1.0).abs() < 0.05, "{before} -> {after}: {ratio}");
+        for linear_phase in [false, true] {
+            for by_state_load in [false, true] {
+                for (before, after) in [(db(12.0), 1.0), (1.0, db(12.0)), (db(-12.0), 1.0)] {
+                    let params = |trim: f32, bypass: bool| {
+                        format!(
+                            r#"{EMPTY_CHAIN}, "global_auto_gain": {{"bool": true}},
+                                "pultec_linear_phase": {{"bool": {linear_phase}}},
+                                "global_bypass": {{"bool": {bypass}}},
+                                "input_gain": {{"f32": {trim}}}"#
+                        )
+                    };
+                    let mut rig = Rig::new(&params(before, false));
+                    rig.run(4000);
+                    rig.set("global_bypass", 1.0);
+                    rig.run(4);
+                    if by_state_load {
+                        let state = format!(r#"{{"params": {{{}}}}}"#, params(after, true));
+                        apply_state_json(&rig.plugin, &state, 48_000.0);
+                    } else {
+                        rig.set("input_gain", after);
+                    }
+                    rig.run(4);
+                    rig.set("global_bypass", 0.0);
+                    for block in 0..6 {
+                        let (_, output) = rig.block();
+                        for (i, cycle) in output.as_chunks::<48>().0.iter().enumerate() {
+                            let ratio = peak(cycle) / 0.1;
+                            assert!(
+                                (ratio - 1.0).abs() < 0.05,
+                                "linear phase {linear_phase}, state load {by_state_load}, \
+                                 {before} -> {after}, block {block} cycle {i}: {ratio}"
+                            );
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    /// The trim is undone as it moves; only what the modules do is averaged over seconds.
+    #[test]
+    fn test_auto_gain_follows_a_trim_move_at_once() {
+        let state = format!(r#"{EMPTY_CHAIN}, "global_auto_gain": {{"bool": true}}"#);
+        let mut rig = Rig::new(&state);
+        rig.run(40);
+        rig.set("input_gain", db(12.0));
+        rig.run(20); // past the 50 ms smoother
+        let (input, output) = rig.block();
+        let ratio = rms(&output) / rms(&input);
+        assert!((ratio - 1.0).abs() < 0.05, "level ratio {ratio}");
     }
 
     /// Host sessions and presets saved before `input_gain` existed must load it at 0 dB, not

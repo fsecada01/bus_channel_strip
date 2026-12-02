@@ -65,7 +65,8 @@ impl Default for GlobalParams {
 /// Fill in parameters that did not exist when a state or preset was saved, where keeping
 /// whatever is dialed in would change how it sounds: loading leaves missing IDs alone.
 pub fn add_missing_params(params: &mut BTreeMap<String, ParamValue>) {
-    // Checked first: this can run on the audio thread, and the key is usually there.
+    // This can run on the audio thread. Checked first, so only an old state allocates, once;
+    // nice-plug applies state under `permit_alloc`.
     if !params.contains_key("input_gain") {
         // Linear gain: 0 dB.
         params.insert("input_gain".to_string(), ParamValue::F32(1.0));

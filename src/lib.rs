@@ -299,9 +299,12 @@ struct BusChannelStrip {
     /// Smoothed auto-gain correction factor (linear, 1.0 = unity).
     /// Updated per buffer; reset to 1.0 when auto-gain is disabled.
     auto_gain_correction: f32,
-    /// The input trim moved while globally bypassed, so the correction is stale: take the
-    /// next measurement as it is instead of smoothing towards it.
-    auto_gain_reseed: bool,
+    /// The gain Auto Gain applies, ramped per block: the correction above with the input
+    /// trim undone.
+    auto_gain_ramp: shaping::BlockRamp,
+    /// Samples of global-bypass audio still inside the latency-compensating delays. They
+    /// were never processed, so Auto Gain leaves them alone.
+    bypass_tail: usize,
 }
 
 // `BusChannelStripParams` now lives in `params/` (one file per DSP module,
@@ -381,7 +384,8 @@ impl Default for BusChannelStrip {
             punch_sat_data: Arc::new(spectral::LevelMeterData::new()),
             sheen_sat_data: Arc::new(spectral::LevelMeterData::new()),
             auto_gain_correction: 1.0,
-            auto_gain_reseed: false,
+            auto_gain_ramp: shaping::BlockRamp::default(),
+            bypass_tail: 0,
         }
     }
 }
@@ -567,6 +571,7 @@ impl BusChannelStrip {
         self.haas.end_block();
         #[cfg(feature = "sheen")]
         self.sheen.end_block();
+        self.auto_gain_ramp.end_block();
     }
 
     /// Snapshot of the seven slot params, in slot order.
@@ -1250,6 +1255,9 @@ impl Plugin for BusChannelStrip {
         {
             self.sheen.reset();
         }
+        // The delays are empty now, so no bypass audio is left in them.
+        self.bypass_tail = 0;
+        self.auto_gain_ramp.reset();
     }
 
     fn process(
@@ -1303,10 +1311,7 @@ impl Plugin for BusChannelStrip {
                 self.punch.process_bypassed(buffer);
             }
             self.end_module_block(buffer.samples());
-            let input_gain = &self.params.global.input_gain;
-            if input_gain.smoothed.previous_value() != input_gain.value() {
-                self.auto_gain_reseed = true;
-            }
+            self.bypass_tail = self.reported_latency as usize;
             // Both gains sit out global bypass; do not let them come back gliding.
             for gain in [&self.params.global.input_gain, &self.params.global.gain] {
                 gain.smoothed.reset(gain.value());
@@ -1314,22 +1319,24 @@ impl Plugin for BusChannelStrip {
             return ProcessStatus::Normal;
         }
 
-        // Auto-gain: capture input RMS before any processing.
-        let auto_gain_enabled = self.params.global.global_auto_gain.value();
-        let pre_rms = if auto_gain_enabled {
-            rms_linear(buffer.as_slice())
-        } else {
-            0.0
-        };
-
-        // Input trim. After the Auto Gain reference, so Auto Gain level-matches the output to the
-        // untrimmed signal, which is what global bypass plays.
+        // Input trim, ahead of the first module.
         for channel_samples in buffer.iter_samples() {
             let gain = self.params.global.input_gain.smoothed.next();
             for sample in channel_samples {
                 *sample *= gain;
             }
         }
+
+        // Auto-gain: RMS into the modules. The trim is left out of the measurement and
+        // undone separately below, so the stored correction cannot go stale when it moves.
+        let auto_gain_enabled = self.params.global.global_auto_gain.value();
+        let pre_rms = if auto_gain_enabled {
+            rms_linear(buffer.as_slice())
+        } else {
+            0.0
+        };
+        let bypass_tail = self.bypass_tail.min(buffer.samples());
+        self.bypass_tail -= bypass_tail;
 
         // Dispatch modules in user-chosen order.
         // Duplicates are deduplicated: if the user puts API5500
@@ -1373,19 +1380,15 @@ impl Plugin for BusChannelStrip {
         // level that drives Sheen's WARMTH stage unaffected by Auto Gain.
         if auto_gain_enabled {
             let post_rms = rms_linear(buffer.as_slice());
-            if post_rms > 1e-6 {
+            // A block that still carries bypass audio does not compare like with like.
+            if post_rms > 1e-6 && bypass_tail == 0 {
                 let target = (pre_rms / post_rms).clamp(AUTO_GAIN_MIN, AUTO_GAIN_MAX);
-                self.auto_gain_correction = if self.auto_gain_reseed {
-                    target
-                } else {
-                    self.auto_gain_correction * AUTO_GAIN_SMOOTH + target * (1.0 - AUTO_GAIN_SMOOTH)
-                };
-                self.auto_gain_reseed = false;
+                self.auto_gain_correction = self.auto_gain_correction * AUTO_GAIN_SMOOTH
+                    + target * (1.0 - AUTO_GAIN_SMOOTH);
             }
         } else {
             // Reset to unity so re-enabling starts smoothly from 1.0.
             self.auto_gain_correction = 1.0;
-            self.auto_gain_reseed = false;
         }
 
         // 7) Sheen — pinned master-end polish coat. Always last in the
@@ -1426,13 +1429,23 @@ impl Plugin for BusChannelStrip {
         }
 
         // 8) Auto-gain correction (before master trim so it doesn't fight the user's gain knob).
-        if auto_gain_enabled {
-            for ch in buffer.as_slice() {
-                for sample in ch.iter_mut() {
-                    *sample *= self.auto_gain_correction;
+        // Fed while off too, so that switching it ramps.
+        let auto_gain = if auto_gain_enabled {
+            let trim = self.params.global.input_gain.smoothed.previous_value();
+            (self.auto_gain_correction / trim).clamp(AUTO_GAIN_MIN, AUTO_GAIN_MAX)
+        } else {
+            1.0
+        };
+        self.auto_gain_ramp.begin(auto_gain, buffer.samples());
+        for (i, channel_samples) in buffer.iter_samples().enumerate() {
+            let gain = self.auto_gain_ramp.advance();
+            if i >= bypass_tail {
+                for sample in channel_samples {
+                    *sample *= gain;
                 }
             }
         }
+        self.auto_gain_ramp.finish();
 
         // 9) Master output trim (intentional user gain, always last).
         for channel_samples in buffer.iter_samples() {
