@@ -182,7 +182,7 @@ Use ring buffers or lock-free queues if deferred work is needed.
 ## Plugin Architecture Context
 
 ### Parameter System
-- 162 parameter IDs via `#[derive(Params)]`
+- 163 parameter IDs via `#[derive(Params)]`
 - Parameters are uniquely identified; never reuse IDs across versions
 - GUI binding via vizia `Lens` traits and `ParamSetter`
 - Smoother: use `Smoother::new(SmoothingStyle::Linear(5.0))` for click-free transitions

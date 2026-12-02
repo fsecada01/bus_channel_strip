@@ -149,7 +149,7 @@ A/B compare snapshots · MIDI parameter learn · multi-instance link · sidechai
 [API5500 EQ] -> [ButterComp2] -> [Pultec EQ] -> [Transformer] -> [Haas] -> [Punch] -> [Sheen]
 ```
 
-That is the default chain; Dynamic EQ is added from the module library. The seven slot modules are reorderable — drag any module's body to swap it with another slot, insert it before, or insert it after, with a live cyan/yellow drop indicator showing where it'll land. **Sheen** is pinned at the master end (post-Punch, pre-master-gain); it's the chassis-level "polish coat" exposed via the brushed-brass brand plate. Every module is individually bypassable. The plugin defines 162 parameter IDs; all but the seven panel-collapse flags are automatable.
+That is the default chain; Dynamic EQ is added from the module library. The seven slot modules are reorderable — drag any module's body to swap it with another slot, insert it before, or insert it after, with a live cyan/yellow drop indicator showing where it'll land. **Sheen** is pinned at the master end (post-Punch, pre-master-gain); it's the chassis-level "polish coat" exposed via the brushed-brass brand plate. Every module is individually bypassable. The plugin defines 163 parameter IDs; all but the seven panel-collapse flags are automatable.
 
 ---
 
@@ -244,7 +244,7 @@ All `process()` paths are allocation-free, lock-free, panic-free, and I/O-free. 
 
 ### Technology Stack
 
-- **NIH-Plug** — plugin framework (162 parameter IDs, VST3 + CLAP output)
+- **NIH-Plug** — plugin framework (163 parameter IDs, VST3 + CLAP output)
 - **vizia-plug** — GUI framework (Skia GPU backend, ECS reactive architecture); v1.0.0 uses vizia's native `on_drag` / `on_drop` API for rack drag-drop
 - **biquad 0.6.0** — filter implementations (routed through `shaping::biquad_coeffs`, originally a workaround for the v0.5.0 frequency-normalization bug fixed in 0.6.0)
 - **Airwindows ButterComp2** — C++ FFI via `extern "C"` wrapper in `cpp/`
