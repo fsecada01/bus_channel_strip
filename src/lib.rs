@@ -107,7 +107,8 @@ mod ui_assets;
 
 /// Value of a smoothed parameter that is read once per block. Advances the smoother by the whole
 /// block: `next()` moves a single sample, so calling it per block stretched a 5 ms ramp over about
-/// 240 blocks.
+/// 240 blocks. Values that would click when they step (gains, depth, mix) are also ramped across
+/// the block inside their module (`shaping::BlockRamp`).
 #[inline]
 fn block_smoothed(param: &FloatParam, samples: usize) -> f32 {
     param.smoothed.next_step(samples.max(1) as u32)

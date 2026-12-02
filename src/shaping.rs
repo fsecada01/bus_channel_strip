@@ -226,6 +226,44 @@ pub mod shaping_fns {
     }
 }
 
+/// A value that is updated once per block, applied as a linear ramp over that block so it does
+/// not step. The first block after `new` or `reset` starts at its target.
+#[derive(Clone, Copy, Default)]
+pub struct BlockRamp {
+    value: f32,
+    target: f32,
+    step: f32,
+    primed: bool,
+}
+
+impl BlockRamp {
+    /// Call before the sample loop with this block's target and length.
+    pub fn begin(&mut self, target: f32, samples: usize) {
+        if !self.primed {
+            self.value = target;
+            self.primed = true;
+        }
+        self.target = target;
+        self.step = (target - self.value) / samples.max(1) as f32;
+    }
+
+    /// The value for the next sample.
+    #[inline]
+    pub fn advance(&mut self) -> f32 {
+        self.value += self.step;
+        self.value
+    }
+
+    /// Call after the sample loop; removes accumulated rounding error.
+    pub fn finish(&mut self) {
+        self.value = self.target;
+    }
+
+    pub fn reset(&mut self) {
+        self.primed = false;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::shaping_fns::*;
