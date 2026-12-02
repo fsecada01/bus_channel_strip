@@ -22,7 +22,7 @@ A fresh instance starts with every slot module bypassed: `eq_bypass`, `comp_bypa
 | Parameter Name | ID | Range | Default | Unit | Notes |
 |---------------|-----|-------|---------|------|-------|
 | Gain | `gain` | -30 to +30 | 0 | dB | Master output gain. Stored as linear, displayed as dB. Logarithmic smoothing (50 ms) |
-| Bypass | `global_bypass` | on/off | off | — | Passes audio through without running any module, Sheen included. The latency already reported to the host is kept, so engaging bypass does not shift timing |
+| Bypass | `global_bypass` | on/off | off | — | Passes audio through without running any module, Sheen included. The latency reported to the host (Pultec linear phase, Punch) is held. The saturation oversampler delay is not reported and not held, so toggling bypass moves the signal by that much: about 16.5 samples (11 from 88.2 kHz up) each for Sheen, an engaged Pultec and an engaged 1176 FET compressor, and twice that for an engaged Transformer. With default settings only Sheen contributes |
 | Auto Gain | `global_auto_gain` | on/off | off | — | Measures the RMS level before the chain and again after the slot modules, then applies a smoothed gain correction to match them. Sheen sits after the second measurement, so its lift is not compensated away. The correction is limited to about ±18 dB and is applied after Sheen, before the master Gain |
 
 ---
@@ -333,14 +333,14 @@ Dynamic EQ is not in the default chain. Add it to any slot from the rack's libra
 
 ### Module visibility
 
-Seven hide flags control whether each module's panel is shown in the plugin window. They are GUI view state only: the audio path is unaffected. They are marked non-automatable so they do not clutter host automation lists, and are saved with the session. All modules are visible by default.
+Seven hide flags collapse a module's panel to a narrow tab with an expand button. They are GUI view state only: the module stays in the chain and keeps processing. They are marked non-automatable so they do not clutter host automation lists, and are saved with the session. All panels are expanded by default.
 
 | Parameter Name | ID | Range | Default | Unit | Notes |
 |---------------|-----|-------|---------|------|-------|
-| Hide API5500 | `hide_api5500` | on/off | off | — | Hides the API5500 EQ panel. Non-automatable GUI view state, saved with the session |
-| Hide ButterComp2 | `hide_buttercomp2` | on/off | off | — | Hides the ButterComp2 panel. Non-automatable GUI view state, saved with the session |
-| Hide Pultec | `hide_pultec` | on/off | off | — | Hides the Pultec EQ panel. Non-automatable GUI view state, saved with the session |
-| Hide Dynamic EQ | `hide_dynamic_eq` | on/off | off | — | Hides the Dynamic EQ panel. Non-automatable GUI view state, saved with the session |
-| Hide Transformer | `hide_transformer` | on/off | off | — | Hides the Transformer panel. Non-automatable GUI view state, saved with the session |
-| Hide Punch | `hide_punch` | on/off | off | — | Hides the Punch panel. Non-automatable GUI view state, saved with the session |
-| Hide Haas | `hide_haas` | on/off | off | — | Hides the Haas panel. Non-automatable GUI view state, saved with the session |
+| Hide API5500 | `hide_api5500` | on/off | off | — | Collapses the API5500 EQ panel to a tab. Non-automatable GUI view state, saved with the session |
+| Hide ButterComp2 | `hide_buttercomp2` | on/off | off | — | Collapses the ButterComp2 panel to a tab. Non-automatable GUI view state, saved with the session |
+| Hide Pultec | `hide_pultec` | on/off | off | — | Collapses the Pultec EQ panel to a tab. Non-automatable GUI view state, saved with the session |
+| Hide Dynamic EQ | `hide_dynamic_eq` | on/off | off | — | Collapses the Dynamic EQ panel to a tab. Non-automatable GUI view state, saved with the session |
+| Hide Transformer | `hide_transformer` | on/off | off | — | Collapses the Transformer panel to a tab. Non-automatable GUI view state, saved with the session |
+| Hide Punch | `hide_punch` | on/off | off | — | Collapses the Punch panel to a tab. Non-automatable GUI view state, saved with the session |
+| Hide Haas | `hide_haas` | on/off | off | — | Collapses the Haas panel to a tab. Non-automatable GUI view state, saved with the session |

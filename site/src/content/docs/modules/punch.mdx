@@ -1,6 +1,6 @@
 ---
 title: Punch
-description: Transparent clipper with Hard/Soft/Cubic modes, up to 8× oversampling, and pre-clip transient shaper.
+description: Transparent clipper with Hard/Soft/Cubic modes, up to 16× oversampling, and pre-clip transient shaper.
 ---
 
 import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
@@ -18,8 +18,8 @@ The key design decision: **transient shaping runs pre-clip**. Post-clip shaping 
 For loudness maximization with preserved punch: Clip Mode **Soft**, Threshold **−1.0 dB**, Softness **0.4**, Oversampling **8x**. Attack shaper at **+0.2**, Sustain at **0.0**. This clips peaks cleanly while the transient shaper keeps attack feel intact.
 :::
 
-<Aside type="caution" title="Default Oversampling">
-The default is **4× oversampling**. This balances CPU usage with aliasing rejection for most use cases. Use 8× for critical mastering work where maximum transparency is required.
+<Aside type="note" title="Default Oversampling">
+The default is **8× oversampling**. Drop to 4× to save CPU, or use 16× for critical mastering work.
 </Aside>
 
 ---
@@ -28,14 +28,19 @@ The default is **4× oversampling**. This balances CPU usage with aliasing rejec
 
 | Control | Range | Description |
 |---------|-------|-------------|
-| **Clip Mode** | Hard / Soft / Cubic | Waveshaper algorithm (see below). |
-| **Ceiling** | −12 – 0 dBFS | Peak ceiling. −0.3 to −0.1 dBTP typical for streaming. −1.0 dB for mp3 intersample headroom. |
-| **Oversampling** | 1×, 2×, 4×, 8× | Upsample before clipping, downsample after. Higher = fewer aliasing artifacts, more CPU. |
-| **Transient Attack** | 0.0 – 1.0 | Transient detection and upward expansion amount on attacks. Restores punch after compression. |
-| **Transient Sustain** | 0.0 – 1.0 | Sustain portion enhancement. Lengthens decay of transient events. |
-| **Transient Release** | 0.0 – 1.0 | Speed at which transient detection decays between events. |
-| **Mix** | 0.0 – 1.0 | Dry/wet blend for the entire Punch stage. Allows parallel clipping (more transparent). |
-| **Bypass** | On/Off | Bypasses all processing. |
+| **Mode** | Hard / Soft / Cubic | Waveshaper algorithm (see below). Default Soft. |
+| **Thresh** | −12 – 0 dB | Clip ceiling. Default −1 dB. |
+| **Soft** | 0 – 1 | Knee width for the soft and cubic modes. |
+| **Ovsmp** | 1×, 4×, 8×, 16× | Upsample before clipping, downsample after. Default 8×. |
+| **Attack** | −1 to +1 | Transient attack cut or boost. 0 is neutral. |
+| **Sustain** | −1 to +1 | Sustain cut or boost. 0 is neutral. |
+| **Sens** | 0 – 1 | Transient detector sensitivity. |
+| **Attack Time** | 0.1 – 30 ms | Detector attack time. Host parameter only, not on the card. |
+| **Release Time** | 10 – 500 ms | Detector release time. Host parameter only, not on the card. |
+| **In / Out** | −12 to +12 dB | Gain before and after processing. |
+| **Mix** | 0 – 1 | Dry/wet blend for the whole stage, for parallel clipping. |
+| **Wet HPF** | 20 – 1000 Hz | High-pass on the wet path only. 20 Hz is effectively off. |
+| **Bypass** | On/Off | Bypasses all processing. Punch is bypassed by default. |
 
 ---
 
@@ -56,7 +61,7 @@ The default is **4× oversampling**. This balances CPU usage with aliasing rejec
     - Harder onset than Soft once ceiling is reached
     - Adds odd-order harmonics (3rd, 5th) characteristic of solid-state saturation
 
-    **Recommended default for most buses.**
+    A good choice for most buses. The plugin's default is Soft.
   </TabItem>
   <TabItem label="Hard">
     ```
@@ -74,9 +79,9 @@ The default is **4× oversampling**. This balances CPU usage with aliasing rejec
 | Setting | Aliasing | CPU | Use Case |
 |---------|----------|-----|----------|
 | 1× | High | Minimal | Fast iteration, monitoring only |
-| 2× | Moderate | Low | Rough mixes, stem passes |
-| 4× | Low | Moderate | **Default — recommended for most work** |
-| 8× | Very low | Higher | Critical mastering, maximum transparency |
+| 4× | Low | Moderate | Mixing on a busy session |
+| 8× | Very low | Higher | **Default** |
+| 16× | Lowest | Highest | Critical mastering |
 
 ---
 
@@ -87,12 +92,12 @@ The default is **4× oversampling**. This balances CPU usage with aliasing rejec
 | Control | Value |
 |---------|-------|
 | Clip Mode | `Soft` or `Cubic` |
-| Ceiling | `−0.3 dBFS` |
-| Oversampling | `4×` |
-| Transient Attack | `0.30 – 0.50` |
+| Thresh | `−0.3 dB` |
+| Ovsmp | `8×` |
+| Attack | `0.30 – 0.50` |
 | Mix | `1.0` |
 
-Set the ceiling so the meter just catches the loudest peaks. Then dial in Transient Attack to recover kick and snare punch lost to preceding compression stages.
+Set Thresh so the meter just catches the loudest peaks. Then dial in Attack to recover kick and snare punch lost to preceding compression stages.
 
 ### Parallel Clipping
 
@@ -113,17 +118,16 @@ Mix at `0.70 – 0.85` to blend the clipped signal under the dry signal:
 | CD / Physical | Max loudness | −0.3 dBTP |
 
 <Aside type="note" title="Intersample Peaks">
-Set ceiling to **−1.0 dBFS** if the final delivery format is mp3 or AAC. Lossy encoding can create intersample peaks above the true peak of the source, and −1.0 dBFS provides sufficient headroom to avoid clipping in the encoder.
+Set Thresh to **−1.0 dB** if the final delivery format is mp3 or AAC. Lossy encoding can create intersample peaks above the true peak of the source, and −1.0 dBFS provides sufficient headroom to avoid clipping in the encoder.
 </Aside>
 
 ---
 
 ## Implementation Notes
 
-- Upsampling: linear interpolation with `filter_state[1]` tracking previous input across buffer boundaries
-- Downsampling: simple average + very light IIR (pole = 0.05) — the low pole prevents the downsampler from contributing to pumping
-- Transient detector uses the native sample rate, not the oversampled rate, to avoid detection artifacts
-- Maximum oversampling factor: 16× | Maximum block size: 8192 samples
+- Up- and downsampling use polyphase halfband FIR filters, with a steeper first stage
+- The latency is the same at every oversampling factor and is reported to the host while Punch is not bypassed
+- The transient detector runs at the native sample rate, to avoid detection artifacts
 
 ## See Also
 
