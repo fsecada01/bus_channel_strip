@@ -35,5 +35,6 @@ ADRs are numbered sequentially (`0001`, `0002`, …). Numbers are never reused. 
 | [0016](0016-dyneq-detector-calibration-and-learned-sc-analysis.md) | DynEQ Detector Calibration and Learned Sidechain Analysis | Accepted |
 | [0017](0017-cpu-policy-adaptive-oversampling-gated-metering.md) | CPU Policy: Adaptive Saturation Oversampling, Editor-Gated True-Peak Meter, Scoped FTZ | Implemented |
 | [0018](0018-classic-is-airwindows-buttercomp2.md) | The Classic Compressor Is a Port of Airwindows ButterComp2 | Implemented |
+| [0019](0019-resizable-window.md) | A resizable window, with a patched copy of `vizia_baseview` | Implemented |
 
 `resources/` holds supporting data files referenced by an ADR (currently: `studio-profiles.json` for ADR-0010) that don't belong inline in the decision record itself.

@@ -2001,11 +2001,12 @@ where
     VStack::new(cx, move |cx| {
         let params = cx.data::<Data>().params.clone();
         Label::new(cx, title).class("gain-strip-title");
-        components::create_knob(
+        components::create_fader(
             cx,
             "GAIN",
             crate::tooltips::NO_TOOLTIP,
-            crate::knob::KnobKind::Gain,
+            crate::fader::FaderShape::Tall,
+            crate::fader::FaderCap::Red,
             &params,
             param_map,
         );

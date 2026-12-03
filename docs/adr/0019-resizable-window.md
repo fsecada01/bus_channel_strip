@@ -1,0 +1,34 @@
+# ADR-0019: A Resizable Window, With a Patched Copy of `vizia_baseview`
+
+**Status**: Implemented
+
+**Deciders**: Francis Secada, 2026-12-03
+
+---
+
+## Context
+
+The window had five fixed sizes (the zoom levels). At 125% and above it did not fit some screens, and
+there was no way to reach what was cut off.
+
+nice-plug supports host resizing. Two things below it did not:
+
+- `vizia_baseview`, at the pinned vizia revision, ignores `WindowEvent::SetSize`. The window only
+  changes size together with the zoom.
+- `vizia_plug`'s `ViziaEditor` does not tell the host that it can be resized.
+
+## Decision
+
+- `vendor/vizia_baseview` is a copy of the upstream crate with one change, used through `[patch]` in
+  `Cargo.toml`: `SetSize` updates the window size and reapplies the scale.
+- `src/host_resize.rs` wraps the vizia editor and answers the host's resize calls.
+- A grip in the bottom right corner (`src/resize_grip.rs`) asks the host for a new size.
+- The size before zoom is saved with the plugin state (`ui-window-width`, `ui-window-height`).
+- The rack scrolls in both directions (`src/pan_row.rs`). The wheel scrolls up and down when the cards
+  are taller than the rack and sideways otherwise.
+
+## Consequences
+
+- A vizia upgrade must also refresh the vendored copy, or drop it once upstream handles `SetSize`.
+- The five selector bars no longer change with the mouse wheel, so a scroll cannot switch them.
+- The header does not wrap. The corner grip stops at 1100 px before zoom.
