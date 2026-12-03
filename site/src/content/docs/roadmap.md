@@ -36,7 +36,7 @@ The meme targets four specific perceptual artifacts. v2.0 fixes each:
 - [x] **Optional linear-phase mode** on Pultec (mastering EQ) — windowed-sinc FIR with FFT convolution, ~512-sample latency at 4×.
 - [x] **Single-cell Preisach hysteresis model** in Transformer core + as an opt-in "tape" mode on Sheen WARMTH — gives saturation actual *memory* (output depends on input history, not just present input).
 - [x] **Per-channel coefficient micro-detuning** (TMT-style ±0.3%) on API5500, Pultec, Transformer, Sheen — produces natural stereo decorrelation rather than the unnaturally precise center image of identical L/R coefficients.
-- [x] **ButterComp2 adaptive envelope** — program-dependent attack curve that softens on transient-dense material.
+- [x] **ButterComp2 adaptive envelope** — program-dependent attack curve that softens on transient-dense material. *Removed again before 2.0.0, when the Classic model became a port of the original.*
 - [x] **Punch true-peak detection** (ITU-R BS.1770-4) with intersample peak metering and a -1 dBTP default ceiling.
 
 ## UI track (weeks 4-10)

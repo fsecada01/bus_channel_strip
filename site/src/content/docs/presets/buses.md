@@ -7,6 +7,8 @@ Optimized starting configurations for common stem/bus processing scenarios. Each
 
 :::note[Module Reference]
 Each technique below links to the full module reference. See [API5500 EQ](/bus_channel_strip/modules/api5500/), [ButterComp2](/bus_channel_strip/modules/buttercomp2/), [Pultec EQ](/bus_channel_strip/modules/pultec/), [Dynamic EQ](/bus_channel_strip/modules/dynamic_eq/), [Transformer](/bus_channel_strip/modules/transformer/), and [Punch](/bus_channel_strip/modules/punch/) for parameter details and Quick Start settings.
+
+ButterComp2 rows use the Classic model with **Output** at `0.50` (unity). Treat **Compress** as a starting point and set it by ear: the amount of reduction depends on how hot the bus is.
 :::
 
 ---
@@ -18,7 +20,7 @@ Each technique below links to the full module reference. See [API5500 EQ](/bus_c
 | Module | Settings |
 |--------|----------|
 | **API5500 EQ** | HP: 30 Hz · Low shelf: +2 dB @ 60 Hz · HM boost: +3 dB @ 4 kHz |
-| **ButterComp2** | Compress: `0.50` · Output: `0.85` · **Dry/Wet: `0.48`** (NY parallel) |
+| **ButterComp2** | Compress: `0.50` · Output: `0.50` · **Dry/Wet: `0.48`** (NY parallel) |
 | **Pultec EQ** | LF boost: +1.6 dB @ 60 Hz + LF cut: 0.7 dB (Pultec trick) |
 | **Dynamic EQ** | B1: Compress 80 Hz · Thr −22 dB · R 3:1 · B3: Compress 3 kHz · Thr −18 dB · R 2:1 |
 | **Transformer** | Model: Vintage · Input Drive: `0.35` |
@@ -37,7 +39,7 @@ Each technique below links to the full module reference. See [API5500 EQ](/bus_c
 | Module | Settings |
 |--------|----------|
 | **API5500 EQ** | HP: 30 Hz · Low-mid cut: −1 dB @ 300 Hz · HM boost: +1 dB @ 1 kHz |
-| **ButterComp2** | Compress: `0.45` · Output: `0.80` · Dry/Wet: `0.70` |
+| **ButterComp2** | Compress: `0.45` · Output: `0.50` · Dry/Wet: `0.70` |
 | **Pultec EQ** | LF boost: +2 dB @ 30–60 Hz · HF boost: +1.5 dB @ 5 kHz |
 | **Dynamic EQ** | B1: Compress 80 Hz · Thr −18 dB · R 3:1 · Attack 5 ms · Release 150 ms |
 | **Transformer** | Model: Vintage · Input Drive: `0.20` · Input Sat: `0.15` |
@@ -56,7 +58,7 @@ Each technique below links to the full module reference. See [API5500 EQ](/bus_c
 | Module | Settings |
 |--------|----------|
 | **API5500 EQ** | HP: 80 Hz · Low-mid cut: −3 dB @ 200 Hz · HM boost: +2 dB @ 3 kHz |
-| **ButterComp2** | Compress: `0.40` · Output: `0.82` · Dry/Wet: `0.50` |
+| **ButterComp2** | Compress: `0.40` · Output: `0.50` · Dry/Wet: `0.50` |
 | **Pultec EQ** | HF boost: +2.5 dB @ 8–10 kHz · HF BW: `0.55` |
 | **Dynamic EQ** | B2: Compress 200 Hz · Thr −18 dB · R 2:1 (mud control) |
 | **Transformer** | Model: British · Input Drive: `0.40` · Input Sat: `0.35` |
@@ -75,7 +77,7 @@ Each technique below links to the full module reference. See [API5500 EQ](/bus_c
 | Module | Settings |
 |--------|----------|
 | **API5500 EQ** | HP: 100 Hz · HM boost: +3 dB @ 3 kHz |
-| **ButterComp2** | Compress: `0.35` · Output: `0.78` · Dry/Wet: `0.40` |
+| **ButterComp2** | Compress: `0.35` · Output: `0.50` · Dry/Wet: `0.40` |
 | **Pultec EQ** | HF boost: +2 dB @ 10 kHz (air) · Tube Drive: `0.12` |
 | **Dynamic EQ** | B3: Compress 7 kHz · Thr −12 dB · R 2.5:1 · Atk 4 ms · Rel 60 ms (de-essing) |
 | **Transformer** | Model: Vintage · Input Drive: `0.15` · Input Sat: `0.10` |
@@ -94,7 +96,7 @@ Each technique below links to the full module reference. See [API5500 EQ](/bus_c
 | Module | Settings |
 |--------|----------|
 | **API5500 EQ** | HP: 40 Hz · Low-mid: subtle adjustments for the specific synths |
-| **ButterComp2** | Compress: `0.55` · Output: `0.88` · Dry/Wet: `0.60` |
+| **ButterComp2** | Compress: `0.55` · Output: `0.50` · Dry/Wet: `0.60` |
 | **Pultec EQ** | HF boost: +3 dB @ 10–15 kHz (sparkle) |
 | **Dynamic EQ** | B3: Compress harsh resonances at 3–5 kHz if needed |
 | **Transformer** | Model: Modern · Input Drive: `0.25` · High Resp: `+0.4` |
@@ -116,7 +118,7 @@ Master bus processing should be subtle. If it's obvious, the mix needs adjustmen
 | Module | Settings |
 |--------|----------|
 | **API5500 EQ** | Very gentle final sweetening only |
-| **ButterComp2** | Compress: `0.30` · Output: `0.75` · Dry/Wet: `0.38` |
+| **ButterComp2** | Compress: `0.30` · Output: `0.50` · Dry/Wet: `0.38` |
 | **Pultec EQ** | Subtle: LF boost +0.3 dB @ 30 Hz + HF boost +0.9 dB @ 12 kHz |
 | **Dynamic EQ** | Transparency mode — minimal engagement, only address specific issues |
 | **Transformer** | Model: Vintage · Input Drive: `0.12` · Output Drive: `0.08` |
