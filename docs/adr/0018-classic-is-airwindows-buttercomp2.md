@@ -27,7 +27,14 @@ knobs with no rescaling, so the defaults (0, 0.5, 1) are unity.
 The per-sample maths follows the original. These differences are deliberate:
 
 - No noise injection and no output dither. nice-plug already flushes denormals.
-- A non-finite input sample is read as silence, and the detector target has a floor of 1e-10.
+- A non-finite input sample is read as silence, and the detector sees at most 100 (+26 dBFS at full
+  drive), so one huge sample cannot mute half of the wave for seconds.
+- **The detector target has a floor of 1/sqrt(2), which caps its gain at +6 dB.** The original has
+  none, so one-sided input winds its gain up. In the first version of this port, which only kept
+  the numbers finite, the audio after 8 s of one-sided input came out about 3400 times over full
+  scale.
+  A signal that averages zero keeps the target near 1 or above, so it never meets the floor.
+- Exact digital silence updates both halves, which the original's injected noise did.
 - A knob move is ramped across one block. A move made while the compressor sat a block out is not.
 - **At Compress 0 the detector returns to rest (50 ms time constant).** In the original the detector's
   speed is proportional to Compress, so at 0 it stops and keeps whatever gain reduction it had.
@@ -45,7 +52,12 @@ loop. Both were written from the upstream source; neither is the Airwindows bina
 
 - Sessions that use Classic sound different. This lands before 2.0.0 is final.
 - At Compress 0 and Output 0.5, Classic is 1.6 dB quieter than before.
-- The compressor is slow. On a -24 to -3 dBFS step it takes about 5 s to reach 90% of its gain
-  change, and 2 to 6 s to recover, so transients pass. This is the original's behaviour.
+- The compressor is slow, and Compress sets its speed as much as its depth. On a -24 to -3 dBFS step,
+  90% of the gain change takes 5 s at Compress 1.0, 12 s at 0.35 and 39 s at 0.1; recovery takes 2,
+  7 and 26 s. Transients pass. This is the original's behaviour. Only Compress exactly 0 releases
+  quickly: turning it from high to nearly 0 leaves the old reduction in place for a long time.
+- As in the other models, a bypassed or removed compressor keeps its detector state and returns
+  with the gain reduction it had. Resetting it on return would let loud material through
+  uncompressed for seconds.
 - Classic's `SC HP` knob still does nothing. Wiring it needs a detector input separate from the
   audio path.

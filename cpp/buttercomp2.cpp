@@ -11,8 +11,11 @@
 // https://github.com/airwindows/airwindows). The per-sample maths follows the original.
 // Differences, all outside it (docs/adr/0018-classic-is-airwindows-buttercomp2.md):
 //   - no noise injection or output dither (nice-plug flushes denormals);
-//   - a non-finite input sample is read as silence, and the detector has a tiny floor, so
-//     bad input cannot leave the state non-finite;
+//   - a non-finite input sample is read as silence, and what one sample can add to the
+//     detector is limited;
+//   - the detector has a floor, which caps its gain at +6 dB. The original's winds up
+//     without limit on one-sided input and then bursts thousands of times over full scale;
+//   - exact digital silence lets both halves recover (the original's noise did this);
 //   - a knob move is ramped across one block instead of stepping;
 //   - at Compress 0 the detector returns to rest (the original's stops there and keeps
 //     whatever gain reduction it had);
@@ -22,8 +25,12 @@ namespace {
 // Block-rate smoothing time constant for the GR meter reading: fast enough to feel
 // responsive, slow enough not to flicker between blocks.
 constexpr double kGrMeterSmoothTcSeconds = 0.05;
-// Keeps 1 / target finite. Only a long, one-sided signal below -1 can drive a target this low.
-constexpr double kMinTarget = 1.0e-10;
+// 1 / sqrt(2), so a control (1 / target^2) never exceeds 2. A target is the average of
+// max(0, 1 + x)^2, which stays near 1 or above for any signal that averages zero; only long
+// one-sided input drives it down.
+constexpr double kMinTarget = 0.7071067811865476;
+// Largest mirrored input (1 + driven sample) the detector sees: +26 dBFS at full drive.
+constexpr double kMaxDetectorInput = 100.0;
 // How fast the detector returns to rest at Compress 0.
 constexpr double kReleaseAtZeroTcSeconds = 0.05;
 // The sample rate the original's time constants are written for.
@@ -101,17 +108,22 @@ double process_sample(Channel& ch, double dry, const Derived& d, double overall_
     double calc[2];
     const double mirrored[2] = {input + 1.0, -input + 1.0};
     for (int side = 0; side < 2; side++) {
-        const double v = std::max(0.0, mirrored[side]);
+        const double v = std::min(kMaxDetectorInput, std::max(0.0, mirrored[side]));
         half[side] = std::min(1.0, v / 2.0);
         ch.target[side] = std::max(kMinTarget, ch.target[side] * divisor + v * v * remainder);
         const double inverse = 1.0 / ch.target[side];
         calc[side] = inverse * inverse;
     }
 
-    // Each of the four controls updates only when its side and its turn are active.
+    // Each of the four controls updates only when its side and its turn are active (both
+    // sides at exactly zero).
     double* control = flip ? ch.control_a : ch.control_b;
-    const Side side = input > 0.0 ? kPos : kNeg;
-    control[side] = control[side] * divisor + calc[side] * remainder;
+    if (input >= 0.0) {
+        control[kPos] = control[kPos] * divisor + calc[kPos] * remainder;
+    }
+    if (input <= 0.0) {
+        control[kNeg] = control[kNeg] * divisor + calc[kNeg] * remainder;
+    }
 
     const double multiplier = control[kPos] * half[kPos] + control[kNeg] * half[kNeg];
     multiplier_out = multiplier;

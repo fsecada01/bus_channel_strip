@@ -1420,6 +1420,70 @@ mod tests {
         assert!((returned[0] - 0.5).abs() < 1e-6, "{}", returned[0]);
     }
 
+    /// Seconds of one-sided input must not wind the gain up into a burst on the audio after it.
+    #[test]
+    fn classic_gain_stays_bounded_after_one_sided_input() {
+        for dc in [-1.0_f32, -0.5, -0.3, 0.5, 1.0] {
+            let mut comp = ButterComp2::new(48_000.0);
+            let held = vec![dc; 8 * 48_000];
+            run_stereo(&mut comp, (1.0, 0.5, 1.0), (&held, &held), 480);
+            let input = sine(0.5, 100.0, 48_000.0, 4 * 48_000);
+            let out = run_stereo(&mut comp, (1.0, 0.5, 1.0), (&input, &input), 480).0;
+            let peak = out.iter().fold(0.0_f32, |p, v| p.max(v.abs()));
+            // At most the makeup's 1.36x times the capped detector's 2x.
+            assert!(peak < 1.5, "after {dc}: peak {peak}");
+        }
+    }
+
+    /// One absurdly large (but finite) sample must not mute half of the wave for seconds.
+    #[test]
+    fn classic_recovers_from_a_huge_input_sample() {
+        let input = sine(0.5, 100.0, 48_000.0, 48_000);
+        let mut spiked = input.clone();
+        spiked[100] = 1.0e30;
+        let run = |signal: &[f32]| {
+            run_stereo(
+                &mut ButterComp2::new(48_000.0),
+                (1.0, 0.5, 1.0),
+                (signal, signal),
+                480,
+            )
+            .0
+        };
+        let (clean, out) = (run(&input), run(&spiked));
+        for i in 24_000..48_000 {
+            assert!(
+                (out[i] - clean[i]).abs() < 0.05,
+                "sample {i}: {} vs {}",
+                out[i],
+                clean[i]
+            );
+        }
+    }
+
+    /// Exact digital silence must let both halves of the detector recover, not only one.
+    #[test]
+    fn classic_recovers_both_halves_during_digital_silence() {
+        let loud = sine(0.9, 100.0, 48_000.0, 5 * 48_000);
+        let silence = vec![0.0_f32; 20 * 48_000];
+        let quiet = sine(0.01, 100.0, 48_000.0, 480);
+        let mut comp = ButterComp2::new(48_000.0);
+        for signal in [&loud, &silence] {
+            run_stereo(&mut comp, (1.0, 0.5, 1.0), (signal, signal), 480);
+        }
+        let out = run_stereo(&mut comp, (1.0, 0.5, 1.0), (&quiet, &quiet), 480).0;
+        let fresh = run_stereo(
+            &mut ButterComp2::new(48_000.0),
+            (1.0, 0.5, 1.0),
+            (&quiet, &quiet),
+            480,
+        )
+        .0;
+        for (i, (a, b)) in out.iter().zip(&fresh).enumerate() {
+            assert!((a - b).abs() < 5e-4, "sample {i}: {a} vs {b}");
+        }
+    }
+
     /// The original's detector stops at Compress 0 and would hold whatever reduction it had.
     #[test]
     fn classic_releases_when_compress_returns_to_zero() {

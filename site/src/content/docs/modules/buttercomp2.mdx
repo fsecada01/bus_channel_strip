@@ -56,13 +56,13 @@ The Classic model is a C++ port of [Chris Johnson's source](https://github.com/a
     | Output | `0.50` |
     | Dry/Wet | `1.00` |
 
-    A couple of dB off the loudest passages and about 1 dB of lift on quiet ones.
+    Gentle on a bus peaking around -12 dBFS; several dB of reduction on sustained material near full scale.
   </TabItem>
   <TabItem label="NY Drums (Classic)">
     | Control | Value |
     |---------|-------|
     | Compress | `0.85` |
-    | Output | `0.60` |
+    | Output | `0.50` |
     | Dry/Wet | `0.35` |
 
     Heavy compression under the dry signal. Transients ride through on the dry path.
@@ -71,7 +71,7 @@ The Classic model is a C++ port of [Chris Johnson's source](https://github.com/a
     | Control | Value |
     |---------|-------|
     | Compress | `0.65` |
-    | Output | `0.55` |
+    | Output | `0.50` |
     | Dry/Wet | `0.80` |
 
     For material where density matters more than dynamics.
@@ -80,18 +80,20 @@ The Classic model is a C++ port of [Chris Johnson's source](https://github.com/a
 
 ### Level Change by Compress Value
 
-Settled level change on a 100 Hz sine at 48 kHz, **Output** `0.5`, fully wet.
+Level change once settled, on a 100 Hz sine at 48 kHz, **Output** `0.5`, fully wet.
 
-| Compress | -24 dBFS peak in | -12 dBFS peak in | -3 dBFS peak in |
-|----------|------------------|------------------|-----------------|
-| 0.20 | +0.8 dB | +0.6 dB | -0.4 dB |
-| 0.40 | +1.4 dB | +0.5 dB | -2.7 dB |
-| 0.60 | +1.8 dB | -0.4 dB | -6.6 dB |
-| 0.85 | +2.0 dB | -3.3 dB | -13.2 dB |
-| 1.00 | +1.9 dB | -6.1 dB | -17.7 dB |
+| Compress | -24 dBFS peak in | -12 dBFS peak in | -3 dBFS peak in | Time to react | Time to recover |
+|----------|------------------|------------------|-----------------|---------------|-----------------|
+| 0.10 | +0.4 dB | -0.3 dB | -4.4 dB | 39 s | 26 s |
+| 0.35 | +1.2 dB | -0.2 dB | -8.2 dB | 12 s | 7 s |
+| 0.65 | +1.8 dB | -1.7 dB | -15.9 dB | 7 s | 4 s |
+| 0.85 | +2.0 dB | -4.3 dB | -22.5 dB | 6 s | 3 s |
+| 1.00 | +1.9 dB | -7.2 dB | -28.2 dB | 5 s | 2 s |
 
-<Aside type="note" title="It takes seconds, not milliseconds">
-After a jump from -24 to -3 dBFS it needs about 5 seconds to reach 90% of its gain change, and 2 to 6 seconds to recover (faster at higher **Compress**). Use VCA or FET when you need to catch transients.
+The times are for 90% of the change, on a step from -24 to -3 dBFS and back.
+
+<Aside type="caution" title="Compress sets the speed as much as the depth">
+A low **Compress** does not mean little compression: it means the compression arrives, and leaves, very slowly. After turning **Compress** from high to low (but not to zero), expect the old gain reduction to hang on for a long time. At `0.00` it releases at once. Use VCA or FET when you need to catch transients.
 </Aside>
 
 ---
