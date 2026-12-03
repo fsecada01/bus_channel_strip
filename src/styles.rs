@@ -122,6 +122,26 @@ pub const COMPONENT_STYLES: &str = r#"
     text-align: center;
 }
 
+/* Fixed IN / OUT gain columns at the two ends of the rack. */
+.gain-strip {
+    background-color: transparent;
+    background-image: linear-gradient(180deg, rgba(20, 23, 30, 0.6), rgba(14, 16, 22, 0.7));
+    border: 1px solid rgba(255, 255, 255, 0.04);
+    border-radius: 6px;
+    padding: 8px 4px;
+    gap: 8px;
+}
+
+.gain-strip-title {
+    font-size: 12px;
+    font-weight: 800;
+    color: #d0d8e0;
+    letter-spacing: 1.5px;
+    text-align: center;
+    height: 16px;
+    width: 1s;
+}
+
 /* Strip scroll container — mid-tone rail between chassis and modules.
    Slight inset gradient + darker border reads as "recessed" beneath the
    raised modules above. */
@@ -1946,6 +1966,18 @@ scrollbar .thumb:hover {
     background-color: transparent;
     background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.6), rgba(236, 230, 216, 0.7));
     border-color: rgba(0, 0, 0, 0.08);
+}
+
+.theme-daylight .gain-strip {
+    background-color: transparent;
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.6), rgba(236, 230, 216, 0.7));
+    border-color: rgba(0, 0, 0, 0.08);
+}
+
+.theme-daylight .gain-strip-title,
+.theme-daylight .gain-strip .param-label,
+.theme-daylight .gain-strip .knob-value {
+    color: #3a352a;
 }
 
 .theme-daylight .library-sidebar-header {

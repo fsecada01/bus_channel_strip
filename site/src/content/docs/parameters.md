@@ -1,6 +1,6 @@
 ---
 title: Parameter Reference
-description: Complete reference for all 162 parameter IDs
+description: Complete reference for all 163 parameter IDs
 ---
 
 :::caution[Parameter ID Stability]
@@ -9,7 +9,7 @@ Parameter IDs are permanent. Changing an `#[id = "..."]` value breaks existing D
 
 Parameter IDs are written into every DAW session file and preset. The display name (shown in the DAW) can change, but the `#[id]` string never can.
 
-This page lists every parameter ID the plugin defines (162 in total). The ranges, defaults, units, skews and smoothing styles below are taken from the definitions in `src/params/`. "Skewed range" means a non-linear fader curve, and a negative skew factor gives the low end of the range more fader travel.
+This page lists every parameter ID the plugin defines (163 in total). The ranges, defaults, units, skews and smoothing styles below are taken from the definitions in `src/params/`. "Skewed range" means a non-linear fader curve, and a negative skew factor gives the low end of the range more fader travel.
 
 :::note[Default state]
 A fresh instance starts with every slot module bypassed: `eq_bypass`, `comp_bypass`, `pultec_bypass`, `dyneq_bypass`, `transformer_bypass`, `haas_bypass` and `punch_bypass` default to on. Sheen is pinned at the master end and starts engaged (`sheen_bypass` defaults to off), so a fresh instance still colours the audio. Turn on `sheen_bypass` to leave the signal to the slot modules, or `global_bypass` to bypass everything.
@@ -21,9 +21,10 @@ A fresh instance starts with every slot module bypassed: `eq_bypass`, `comp_bypa
 
 | Parameter Name | ID | Range | Default | Unit | Notes |
 |---------------|-----|-------|---------|------|-------|
-| Gain | `gain` | -30 to +30 | 0 | dB | Master output gain. Stored as linear, displayed as dB. Logarithmic smoothing (50 ms) |
-| Bypass | `global_bypass` | on/off | off | — | Passes audio through without running any module, Sheen included. The latency reported to the host (Pultec linear phase, Punch) is held. The saturation oversampler delay is not reported and not held, so toggling bypass moves the signal by that much: about 16.5 samples (11 from 88.2 kHz up) each for Sheen, an engaged Pultec and an engaged 1176 FET compressor, and twice that for an engaged Transformer. With default settings only Sheen contributes |
-| Auto Gain | `global_auto_gain` | on/off | off | — | Measures the RMS level before the chain and again after the slot modules, then applies a smoothed gain correction to match them. Sheen sits after the second measurement, so its lift is not compensated away. The correction is limited to about ±18 dB and is applied after Sheen, before the master Gain |
+| Input Gain | `input_gain` | -30 to +30 | 0 | dB | Trim ahead of the first module (the `IN` strip). Stored as linear, displayed as dB. Logarithmic smoothing (50 ms). Sessions and presets saved without it load at 0 dB. Auto Gain corrects by at most about ±18 dB, so a larger trim is only partly compensated |
+| Gain | `gain` | -30 to +30 | 0 | dB | Master output gain, the last stage of the chain (the `OUT` strip). Stored as linear, displayed as dB. Logarithmic smoothing (50 ms) |
+| Bypass | `global_bypass` | on/off | off | — | Passes audio through without running any module, Sheen included, and without Input Gain or Gain. The latency reported to the host (Pultec linear phase, Punch) is held. The saturation oversampler delay is not reported and not held, so toggling bypass moves the signal by that much: about 16.5 samples (11 from 88.2 kHz up) each for Sheen, an engaged Pultec and an engaged 1176 FET compressor, and twice that for an engaged Transformer. With default settings only Sheen contributes |
+| Auto Gain | `global_auto_gain` | on/off | off | — | Measures the RMS level after Input Gain and again after the slot modules, smooths that correction, and undoes Input Gain as it moves, so the output matches the level before Input Gain. Sheen sits after the second measurement, so its lift is not compensated away. The correction is limited to about ±18 dB and is applied after Sheen, before the master Gain |
 
 ---
 

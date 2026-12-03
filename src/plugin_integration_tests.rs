@@ -762,6 +762,11 @@ mod tests {
             };
             assert!(plugin.initialize(&BusChannelStrip::AUDIO_IO_LAYOUTS[0], &config, &mut ctx));
             plugin.reset();
+            // The wrapper resets every smoother on activation; an unreset one reads zero.
+            for (_, ptr, _) in plugin.params.param_map() {
+                // SAFETY: the pointers come from this plugin's live param_map.
+                unsafe { ptr._internal_update_smoother(sr, true) };
+            }
             assert!(plugin
                 .module_order()
                 .contains(&crate::ModuleType::DynamicEQ));
@@ -1060,6 +1065,304 @@ mod tests {
             "played {} dB above the current gain",
             20.0 * (peak / LEVEL).log10()
         );
+    }
+
+    /// A chain with nothing in it: every slot empty and Sheen off, so only the gain stages touch
+    /// the signal.
+    const EMPTY_CHAIN: &str = r#""module_order_1": {"i32": 7}, "module_order_2": {"i32": 7},
+        "module_order_3": {"i32": 7}, "module_order_4": {"i32": 7},
+        "module_order_5": {"i32": 7}, "module_order_6": {"i32": 7},
+        "module_order_7": {"i32": 7}, "sheen_bypass": {"bool": true}"#;
+
+    const RIG_BLOCK: usize = 256;
+
+    /// A running plugin fed a 1 kHz, 0.1 peak tone one block at a time.
+    struct Rig {
+        plugin: BusChannelStrip,
+        ctx: TestContext,
+        position: usize,
+    }
+
+    impl Rig {
+        fn new(params: &str) -> Self {
+            use nice_plug::prelude::*;
+
+            let sr = 48_000.0;
+            let mut plugin = BusChannelStrip::default();
+            let config = BufferConfig {
+                sample_rate: sr,
+                min_buffer_size: None,
+                max_buffer_size: RIG_BLOCK as u32,
+                process_mode: ProcessMode::Realtime,
+            };
+            let mut ctx = TestContext {
+                transport: Transport::new(sr),
+            };
+            assert!(plugin.initialize(&BusChannelStrip::AUDIO_IO_LAYOUTS[0], &config, &mut ctx));
+            plugin.reset();
+            apply_state_json(&plugin, &format!(r#"{{"params": {{{params}}}}}"#), sr);
+            Self {
+                plugin,
+                ctx,
+                position: 0,
+            }
+        }
+
+        /// Change a parameter the way a host does while audio runs: the smoother glides.
+        fn set(&self, id: &str, plain: f32) {
+            let (_, ptr, _) = self
+                .plugin
+                .params
+                .param_map()
+                .into_iter()
+                .find(|(name, _, _)| name == id)
+                .expect("parameter ID");
+            // SAFETY: the pointer comes from this plugin's live param_map.
+            unsafe {
+                ptr._internal_set_normalized_value(ptr.preview_normalized(plain));
+                ptr._internal_update_smoother(48_000.0, false);
+            }
+        }
+
+        /// Process one block and return `(input, output)` of the left channel.
+        fn block(&mut self) -> (Vec<f32>, Vec<f32>) {
+            self.block_at(0.1)
+        }
+
+        /// `block` with the tone at another level (0.0 for silence).
+        fn block_at(&mut self, amplitude: f32) -> (Vec<f32>, Vec<f32>) {
+            use nice_plug::prelude::*;
+
+            let input: Vec<f32> = (0..RIG_BLOCK)
+                .map(|i| {
+                    let t = (self.position + i) as f32 / 48_000.0;
+                    amplitude * (core::f32::consts::TAU * 1000.0 * t).sin()
+                })
+                .collect();
+            self.position += RIG_BLOCK;
+            let mut l = input.clone();
+            let mut r = input.clone();
+            let mut main = Buffer::default();
+            // SAFETY: the slices outlive the buffer, which is dropped before they are read.
+            unsafe {
+                main.set_slices(RIG_BLOCK, |ss| {
+                    ss.clear();
+                    ss.push(&mut l);
+                    ss.push(&mut r);
+                });
+            }
+            let mut aux = AuxiliaryBuffers {
+                inputs: &mut [],
+                outputs: &mut [],
+            };
+            self.plugin.process(&mut main, &mut aux, &mut self.ctx);
+            drop(main);
+            (input, l)
+        }
+
+        fn run(&mut self, blocks: usize) -> (Vec<f32>, Vec<f32>) {
+            for _ in 1..blocks {
+                self.block();
+            }
+            self.block()
+        }
+    }
+
+    fn rms(x: &[f32]) -> f32 {
+        (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
+    }
+
+    fn peak(x: &[f32]) -> f32 {
+        x.iter().fold(0.0, |max, v| max.max(v.abs()))
+    }
+
+    fn db(value: f32) -> f32 {
+        nice_plug::util::db_to_gain(value)
+    }
+
+    #[test]
+    fn test_input_gain_at_default_leaves_the_signal_bit_identical() {
+        let (input, output) = Rig::new(EMPTY_CHAIN).run(4);
+        assert_eq!(input, output);
+    }
+
+    #[test]
+    fn test_input_gain_scales_the_signal() {
+        let boost = format!(r#"{EMPTY_CHAIN}, "input_gain": {{"f32": {}}}"#, db(6.0));
+        let (input, output) = Rig::new(&boost).run(4);
+        for (i, o) in input.iter().zip(&output) {
+            assert!((o - i * db(6.0)).abs() < 1e-6, "{i} -> {o}");
+        }
+    }
+
+    /// The trim is ahead of the modules: it drives the clipper rather than scaling its output.
+    #[cfg(feature = "punch")]
+    #[test]
+    fn test_input_gain_drives_the_modules() {
+        let state = format!(
+            r#"{EMPTY_CHAIN}, "module_order_1": {{"i32": 6}}, "punch_bypass": {{"bool": false}},
+                "punch_threshold": {{"f32": -6.0}}, "punch_clip_mode": {{"i32": 0}},
+                "input_gain": {{"f32": {}}}"#,
+            db(30.0)
+        );
+        let (_, output) = Rig::new(&state).run(40);
+        assert!(peak(&output) > 0.3, "not driven: {}", peak(&output));
+        assert!(peak(&output) < 1.0, "not clipped: {}", peak(&output));
+    }
+
+    /// Auto Gain matches the output to the signal before the trim, as bypass would hear it.
+    #[test]
+    fn test_auto_gain_matches_the_untrimmed_input() {
+        let state = format!(
+            r#"{EMPTY_CHAIN}, "global_auto_gain": {{"bool": true}}, "input_gain": {{"f32": {}}}"#,
+            db(12.0)
+        );
+        // The correction settles by 0.9975 per block.
+        let (input, output) = Rig::new(&state).run(4000);
+        let ratio = rms(&output) / rms(&input);
+        assert!((ratio - 1.0).abs() < 0.005, "level ratio {ratio}");
+    }
+
+    #[test]
+    fn test_global_bypass_skips_input_gain() {
+        let state = format!(
+            r#"{EMPTY_CHAIN}, "global_bypass": {{"bool": true}}, "input_gain": {{"f32": {}}}"#,
+            db(12.0)
+        );
+        let (input, output) = Rig::new(&state).run(4);
+        assert_eq!(input, output);
+    }
+
+    /// A gain turned down during global bypass must not play at its old level on return.
+    #[test]
+    fn test_gains_return_from_global_bypass_at_the_current_value() {
+        for id in ["input_gain", "gain"] {
+            let state = format!(r#"{EMPTY_CHAIN}, "{id}": {{"f32": {}}}"#, db(24.0));
+            let mut rig = Rig::new(&state);
+            rig.run(4);
+            rig.set("global_bypass", 1.0);
+            rig.run(4);
+            rig.set(id, 1.0);
+            rig.run(4);
+            rig.set("global_bypass", 0.0);
+            let (input, output) = rig.block();
+            assert!(
+                peak(&output) <= peak(&input) * 1.001,
+                "{id}: {} from {}",
+                peak(&output),
+                peak(&input)
+            );
+        }
+    }
+
+    /// Auto Gain compensates the input trim, so however the trim changed during global bypass,
+    /// nothing may return with the old compensation. That includes the bypass-era audio still in
+    /// a latency-compensating delay.
+    #[test]
+    fn test_auto_gain_returns_from_global_bypass_matched_to_the_new_trim() {
+        for linear_phase in [false, true] {
+            for by_state_load in [false, true] {
+                for (before, after) in [(db(12.0), 1.0), (1.0, db(12.0)), (db(-12.0), 1.0)] {
+                    let params = |trim: f32, bypass: bool| {
+                        format!(
+                            r#"{EMPTY_CHAIN}, "global_auto_gain": {{"bool": true}},
+                                "pultec_linear_phase": {{"bool": {linear_phase}}},
+                                "global_bypass": {{"bool": {bypass}}},
+                                "input_gain": {{"f32": {trim}}}"#
+                        )
+                    };
+                    let mut rig = Rig::new(&params(before, false));
+                    rig.run(4000);
+                    rig.set("global_bypass", 1.0);
+                    rig.run(4);
+                    if by_state_load {
+                        let state = format!(r#"{{"params": {{{}}}}}"#, params(after, true));
+                        apply_state_json(&rig.plugin, &state, 48_000.0);
+                    } else {
+                        rig.set("input_gain", after);
+                    }
+                    rig.run(4);
+                    rig.set("global_bypass", 0.0);
+                    for block in 0..6 {
+                        let (_, output) = rig.block();
+                        for (i, cycle) in output.as_chunks::<48>().0.iter().enumerate() {
+                            let ratio = peak(cycle) / 0.1;
+                            assert!(
+                                (ratio - 1.0).abs() < 0.05,
+                                "linear phase {linear_phase}, state load {by_state_load}, \
+                                 {before} -> {after}, block {block} cycle {i}: {ratio}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Returning from global bypass into silence leaves only delayed bypass audio at the output.
+    /// There is nothing to compare it with, so Auto Gain must not move on it.
+    #[test]
+    fn test_auto_gain_survives_a_return_from_bypass_into_silence() {
+        let state = format!(
+            r#"{EMPTY_CHAIN}, "global_auto_gain": {{"bool": true}},
+                "pultec_linear_phase": {{"bool": true}}"#
+        );
+        let mut rig = Rig::new(&state);
+        rig.run(40);
+        rig.set("global_bypass", 1.0);
+        rig.run(4);
+        rig.set("input_gain", db(12.0));
+        rig.run(4);
+        rig.set("global_bypass", 0.0);
+        for _ in 0..8 {
+            rig.block_at(0.0);
+        }
+        // The latency is two blocks, so the third is the first full one of tone again.
+        rig.run(2);
+        let (_, output) = rig.block();
+        let ratio = peak(&output) / 0.1;
+        assert!((ratio - 1.0).abs() < 0.05, "level ratio {ratio}");
+    }
+
+    /// The trim is undone as it moves; only what the modules do is averaged over seconds.
+    #[test]
+    fn test_auto_gain_follows_a_trim_move_at_once() {
+        let state = format!(r#"{EMPTY_CHAIN}, "global_auto_gain": {{"bool": true}}"#);
+        let mut rig = Rig::new(&state);
+        rig.run(40);
+        rig.set("input_gain", db(12.0));
+        rig.run(20); // past the 50 ms smoother
+        let (input, output) = rig.block();
+        let ratio = rms(&output) / rms(&input);
+        assert!((ratio - 1.0).abs() < 0.05, "level ratio {ratio}");
+    }
+
+    /// Host sessions and presets saved before `input_gain` existed must load it at 0 dB, not
+    /// keep whatever is dialed in.
+    #[test]
+    fn test_state_without_input_gain_loads_it_at_unity() {
+        use nice_plug::plugin::{ParamValue, PluginState};
+        use nice_plug::prelude::Plugin;
+
+        let mut state = PluginState {
+            version: "1.0.0".to_string(),
+            params: Default::default(),
+            fields: Default::default(),
+        };
+        BusChannelStrip::filter_state(&mut state);
+        assert!(matches!(
+            state.params.get("input_gain"),
+            Some(ParamValue::F32(v)) if *v == 1.0
+        ));
+
+        state
+            .params
+            .insert("input_gain".to_string(), ParamValue::F32(2.0));
+        BusChannelStrip::filter_state(&mut state);
+        assert!(matches!(
+            state.params.get("input_gain"),
+            Some(ParamValue::F32(v)) if *v == 2.0
+        ));
     }
 
     /// One compressor model in a running plugin, fed a continuous sine; returns the last block

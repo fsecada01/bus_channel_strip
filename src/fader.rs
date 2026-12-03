@@ -30,6 +30,8 @@ pub enum FaderShape {
     Tall,
     Short,
     Wide,
+    /// Part of the rendered control kit; unused since the master fader became the OUT knob.
+    #[allow(dead_code)]
     WideShort,
 }
 
@@ -71,6 +73,8 @@ impl FaderShape {
 pub enum FaderCap {
     Black,
     Ivory,
+    /// Part of the rendered control kit; unused since the master fader became the OUT knob.
+    #[allow(dead_code)]
     Red,
 }
 

@@ -229,7 +229,6 @@ pub mod shaping_fns {
 /// A value that is updated once per block, applied as a linear ramp over that block so it does
 /// not step. The first block after `new`, `reset` or a block the module sat out starts at its
 /// target.
-#[cfg(any(feature = "buttercomp2", feature = "haas"))]
 #[derive(Clone, Copy, Default)]
 pub struct BlockRamp {
     value: f32,
@@ -239,7 +238,6 @@ pub struct BlockRamp {
     fed: bool,
 }
 
-#[cfg(any(feature = "buttercomp2", feature = "haas"))]
 impl BlockRamp {
     /// Call before the sample loop with this block's target and length.
     pub fn begin(&mut self, target: f32, samples: usize) {
