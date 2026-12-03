@@ -159,9 +159,26 @@ pub const COMPONENT_STYLES: &str = r#"
     background-color: #0c0f14;
 }
 
-.strip-scroll > scrollbar.horizontal > .thumb {
+.strip-scroll > scrollbar.vertical {
+    width: 12px;
+    background-color: #0c0f14;
+}
+
+.strip-scroll > scrollbar > .thumb {
     opacity: 1;
     background-color: #66748a;
+}
+
+/* vizia shows both bars when either direction overflows; show only the one with
+   somewhere to go. */
+.strip-scroll.h-scroll > scrollbar.vertical,
+.strip-scroll.v-scroll > scrollbar.horizontal {
+    display: none;
+}
+
+.strip-scroll.v-scroll > scrollbar.vertical,
+.strip-scroll.h-scroll > scrollbar.horizontal {
+    display: flex;
 }
 
 /* Opaque fill is REQUIRED: ScrollView with transparent inner content causes
@@ -1934,11 +1951,11 @@ scrollbar .thumb:hover {
     background-color: #d2ccbc;
 }
 
-.theme-daylight .strip-scroll > scrollbar.horizontal {
+.theme-daylight .strip-scroll > scrollbar {
     background-color: #c2bcaa;
 }
 
-.theme-daylight .strip-scroll > scrollbar.horizontal > .thumb {
+.theme-daylight .strip-scroll > scrollbar > .thumb {
     background-color: #7d7565;
 }
 

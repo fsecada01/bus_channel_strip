@@ -1410,26 +1410,28 @@ pub(crate) fn create(
 
                 build_gain_strip(cx, "IN", |p| &p.global.input_gain);
 
-                ScrollView::new(cx, |cx| {
-                    crate::pan_row::PanRow::new(cx, |cx| {
-                        for slot_idx in 0..7_usize {
-                            create_dynamic_module_slot(cx, slot_idx);
-                        }
+                crate::pan_row::PanRack::new(cx, |cx| {
+                    ScrollView::new(cx, |cx| {
+                        crate::pan_row::PanRow::new(cx, |cx| {
+                            for slot_idx in 0..7_usize {
+                                create_dynamic_module_slot(cx, slot_idx);
+                            }
+                        })
+                        .class("lunchbox-slots")
+                        // As tall as the tallest card needs, and never shorter than the rack,
+                        // so the ScrollView sees what a short window leaves below.
+                        .height(Auto)
+                        .min_height(Percentage(100.0))
+                        // Inner width is driven by the slot widths themselves
+                        // (fixed 280px × N + gaps). Auto lets the row size to
+                        // its children so ScrollView can detect overflow.
+                        .width(Auto)
+                        .gap(Pixels(4.0));
                     })
-                    .class("lunchbox-slots")
+                    .class("strip-scroll")
                     .height(Stretch(1.0))
-                    // Inner width is driven by the slot widths themselves
-                    // (fixed 280px × N + gaps). Auto lets the row size to
-                    // its children so ScrollView can detect overflow.
-                    .width(Auto)
-                    .gap(Pixels(4.0));
-                })
-                .class("strip-scroll")
-                // The cards always take the rack's height, so there is nothing to scroll
-                // vertically.
-                .show_vertical_scrollbar(false)
-                .height(Stretch(1.0))
-                .width(Stretch(1.0));
+                    .width(Stretch(1.0));
+                });
 
                 build_gain_strip(cx, "OUT", |p| &p.global.gain);
 
@@ -2206,6 +2208,7 @@ fn build_full_slot(cx: &mut Context, slot_idx: usize, mt: ModuleType, theme: Mod
         Pixels(BASE_SLOT_WIDTH_PX * crate::window_sizing::scale_factor_for_zoom(*z) as f32)
     }))
     .height(Stretch(1.0))
+    .min_height(Auto)
     .border_width(Pixels(3.0))
     .background_color(Color::rgb(42, 42, 42))
     .padding(Pixels(12.0));
@@ -2273,6 +2276,7 @@ fn build_collapsed_slot(cx: &mut Context, slot_idx: usize, mt: ModuleType, theme
     .border_color(theme.accent_color())
     .width(Pixels(56.0))
     .height(Stretch(1.0))
+    .min_height(Auto)
     .border_width(Pixels(3.0))
     .background_color(Color::rgb(42, 42, 42))
     .padding(Pixels(6.0));
@@ -2490,6 +2494,7 @@ fn build_empty_slot(cx: &mut Context, slot_idx: usize) {
     .border_color(theme.accent_color())
     .width(Pixels(56.0))
     .height(Stretch(1.0))
+    .min_height(Auto)
     .border_width(Pixels(2.0))
     .background_color(Color::rgb(36, 36, 38))
     .padding(Pixels(6.0));
