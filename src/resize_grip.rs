@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2025-2026 Francis Secada
-//! The corner grip that resizes the plugin window, separately from the zoom.
+//! The corner grip that resizes the plugin window, separately from the zoom. It also applies
+//! sizes set by the host (see `host_resize`), being the one view that tracks the window size.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
 use nice_plug::prelude::GuiContext;
 use vizia_plug::vizia::prelude::*;
+use vizia_plug::widgets::RawParamEvent;
 
 use crate::window_sizing::dragged_size;
 
@@ -23,6 +25,8 @@ pub(crate) struct ResizeGrip {
     height: Arc<AtomicU32>,
     gui_context: Arc<dyn GuiContext>,
     drag: Option<Drag>,
+    /// The size last given to the live window.
+    applied: (u32, u32),
 }
 
 impl ResizeGrip {
@@ -32,7 +36,12 @@ impl ResizeGrip {
         height: Arc<AtomicU32>,
         gui_context: Arc<dyn GuiContext>,
     ) {
+        let applied = (
+            width.load(Ordering::Relaxed),
+            height.load(Ordering::Relaxed),
+        );
         Self {
+            applied,
             width,
             height,
             gui_context,
@@ -51,7 +60,14 @@ impl ResizeGrip {
         .cursor(CursorIcon::NwseResize);
     }
 
-    fn resize(&self, cx: &mut EventContext, (width, height): (u32, u32)) {
+    fn apply(&mut self, cx: &mut EventContext, (width, height): (u32, u32)) {
+        if self.applied != (width, height) {
+            self.applied = (width, height);
+            cx.emit(WindowEvent::SetSize(WindowSize { width, height }));
+        }
+    }
+
+    fn resize(&mut self, cx: &mut EventContext, (width, height): (u32, u32)) {
         let old = (
             self.width.swap(width, Ordering::Relaxed),
             self.height.swap(height, Ordering::Relaxed),
@@ -60,7 +76,7 @@ impl ResizeGrip {
             return;
         }
         // The size must be stored first: the host reads it back through `Editor::size`.
-        cx.emit(WindowEvent::SetSize(WindowSize { width, height }));
+        self.apply(cx, (width, height));
         self.gui_context.request_resize();
     }
 }
@@ -71,6 +87,16 @@ impl View for ResizeGrip {
     }
 
     fn event(&mut self, cx: &mut EventContext, event: &mut Event) {
+        // Sent to every view on the idle tick after `HostResizable::set_size` stores a size.
+        event.map(|param_event: &RawParamEvent, _| {
+            if matches!(param_event, RawParamEvent::ParametersChanged) {
+                let size = (
+                    self.width.load(Ordering::Relaxed),
+                    self.height.load(Ordering::Relaxed),
+                );
+                self.apply(cx, size);
+            }
+        });
         event.map(|window_event, meta| match window_event {
             WindowEvent::MouseDown(MouseButton::Left) => {
                 self.drag = Some(Drag {

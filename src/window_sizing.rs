@@ -2,14 +2,8 @@
 // Copyright (C) 2025-2026 Francis Secada
 //! Window sizing math for the resizable GUI (issue #20).
 //!
-//! Real continuous host-driven drag-resize is not available: `nice-plug`
-//! only gained a `ResizeHint`/`EditorHandle::set_size` mechanism for that in
-//! `nice-plug-core` 0.2+, but `vizia_plug`'s editor implementation still
-//! targets `nice-plug-core ^0.1.5` and has not been updated to it (verified
-//! against both projects' current sources). So resizing here stays
-//! discrete: a small set of zoom levels, each mapped to a real host-window
-//! size via `GuiContext::request_resize()`, rather than a CSS-only visual
-//! scale as before.
+//! The window has two independent settings: a zoom level, from a small set of buttons, and a
+//! size before zoom, set by the corner grip or by the host dragging its window.
 //!
 //! Per the issue's sign-off ("maintain aspect ratio... with letterboxing"),
 //! every produced size preserves the base window's aspect ratio exactly.
@@ -34,9 +28,35 @@ pub const MAX_WINDOW_HEIGHT: u32 = 1400;
 pub const DRAG_MIN_SIZE: (u32, u32) = (MIN_WINDOW_WIDTH, 500);
 pub const DRAG_MAX_SIZE: (u32, u32) = (2600, 1600);
 
+/// Floor and ceiling for a size set by the host, before the zoom factor. The floor sits far below
+/// [`DRAG_MIN_SIZE`]: the layout has to shrink to the host's window, or its edges are lost.
+pub const HOST_MIN_SIZE: (u32, u32) = (320, 240);
+pub const HOST_MAX_SIZE: (u32, u32) = (7680, 4320);
+
+/// The size to store, before zoom, when the host sets the window to `host`, which includes the
+/// zoom.
+pub(crate) fn size_from_host(current: (u32, u32), host: (u32, u32), zoom: f64) -> (u32, u32) {
+    let axis = |base: u32, to: u32, min: u32, max: u32| {
+        // The host echoing our own size back must not move it by a rounding step.
+        if (f64::from(base) * zoom).round() as u32 == to {
+            base
+        } else {
+            (f64::from(to) / zoom)
+                .round()
+                .clamp(f64::from(min), f64::from(max)) as u32
+        }
+    };
+    (
+        axis(current.0, host.0, HOST_MIN_SIZE.0, HOST_MAX_SIZE.0),
+        axis(current.1, host.1, HOST_MIN_SIZE.1, HOST_MAX_SIZE.1),
+    )
+}
+
 /// The window size after dragging the corner by `delta`, both before the zoom factor.
 pub(crate) fn dragged_size(start: (u32, u32), delta: (f32, f32)) -> (u32, u32) {
     let axis = |from: u32, by: f32, min: u32, max: u32| {
+        // A size the host set outside the drag bounds must not jump on the first movement.
+        let (min, max) = (min.min(from), max.max(from));
         (from as f32 + by).round().clamp(min as f32, max as f32) as u32
     };
     (
@@ -125,6 +145,20 @@ mod tests {
         assert_eq!(dragged_size(base, (100.4, -200.0)), (1400, 660));
         assert_eq!(dragged_size(base, (-9e3, -9e3)), DRAG_MIN_SIZE);
         assert_eq!(dragged_size(base, (9e3, 9e3)), DRAG_MAX_SIZE);
+        assert_eq!(dragged_size((900, 400), (0.0, 0.0)), (900, 400));
+        assert_eq!(dragged_size((900, 400), (-50.0, 50.0)), (900, 450));
+    }
+
+    #[test]
+    fn size_from_host_removes_the_zoom_and_holds_still_on_an_echo() {
+        let base = (BASE_WINDOW_WIDTH, BASE_WINDOW_HEIGHT);
+        assert_eq!(size_from_host(base, base, 1.0), base);
+        assert_eq!(size_from_host(base, (1400, 783), 1.0), (1400, 783));
+        assert_eq!(size_from_host(base, (1950, 1290), 1.5), base);
+        // 1301 at 0.75 reaches the host as 976, which divides back to 1301.33.
+        assert_eq!(size_from_host((1301, 860), (976, 645), 0.75), (1301, 860));
+        assert_eq!(size_from_host(base, (10, 10), 1.0), HOST_MIN_SIZE);
+        assert_eq!(size_from_host(base, (90_000, 90_000), 1.0), HOST_MAX_SIZE);
     }
 
     #[test]

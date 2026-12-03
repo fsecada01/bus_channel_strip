@@ -1218,6 +1218,8 @@ pub(crate) fn create(
     sheen_sat_data: Arc<spectral::LevelMeterData>,
 ) -> Option<Box<dyn Editor>> {
     let editor_state_for_data = editor_state.clone();
+    let state = editor_state.clone();
+    let (width, height) = (params.window_width.clone(), params.window_height.clone());
     create_vizia_editor(editor_state, ViziaTheming::Custom, move |cx, gui_cx| {
         cx.add_stylesheet(COMPONENT_STYLES)
             .expect("Failed to add stylesheet");
@@ -1543,6 +1545,14 @@ pub(crate) fn create(
         // scale via CSS zoom-N rules (toggled above), and the strip
         // ScrollView reveals off-screen slots when content grows past the
         // window width.
+    })
+    .map(|inner| {
+        Box::new(crate::host_resize::HostResizable {
+            inner,
+            state,
+            width,
+            height,
+        }) as Box<dyn Editor>
     })
 }
 

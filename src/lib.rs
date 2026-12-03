@@ -98,6 +98,8 @@ mod editor;
 #[cfg(feature = "gui")]
 mod fader;
 #[cfg(feature = "gui")]
+mod host_resize;
+#[cfg(feature = "gui")]
 mod icons;
 #[cfg(feature = "gui")]
 mod knob;
