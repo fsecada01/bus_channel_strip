@@ -15,7 +15,8 @@
 //     detector is limited;
 //   - the detector has a floor, which caps its gain at +6 dB. The original's winds up
 //     without limit on one-sided input and then bursts thousands of times over full scale;
-//   - exact digital silence lets both halves recover (the original's noise did this);
+//   - exact digital silence updates both halves (in the original, its added noise decides
+//     which half updates);
 //   - a knob move is ramped across one block instead of stepping;
 //   - at Compress 0 the detector returns to rest (the original's stops there and keeps
 //     whatever gain reduction it had);
@@ -33,6 +34,12 @@ constexpr double kMinTarget = 0.7071067811865476;
 constexpr double kMaxDetectorInput = 100.0;
 // How fast the detector returns to rest at Compress 0.
 constexpr double kReleaseAtZeroTcSeconds = 0.05;
+// The original's knob laws.
+constexpr double kMaxDriveDb = 14.0;       // input drive at Compress 1
+constexpr double kDetectorRate = 0.012;    // detector speed per sample, scaled by
+constexpr double kDetectorDivisor = 135.0; // Compress over this
+constexpr double kMakeupDivisor = 1.5;     // share of the drive taken back after
+constexpr double kOutputRange = 2.0;       // linear gain at Output 1
 // The sample rate the original's time constants are written for.
 constexpr double kReferenceRate = 44100.0;
 
@@ -63,10 +70,10 @@ struct Derived {
 
 Derived derive(const Settings& s) {
     Derived d;
-    d.input_gain = std::pow(10.0, (s.compress * 14.0) / 20.0);
-    d.comp_factor = 0.012 * (s.compress / 135.0);
-    d.output_gain = (d.input_gain - 1.0) / 1.5 + 1.0;
-    d.output = s.output * 2.0;
+    d.input_gain = std::pow(10.0, (s.compress * kMaxDriveDb) / 20.0);
+    d.comp_factor = kDetectorRate * (s.compress / kDetectorDivisor);
+    d.output_gain = (d.input_gain - 1.0) / kMakeupDivisor + 1.0;
+    d.output = s.output * kOutputRange;
     d.wet = s.dry_wet;
     return d;
 }

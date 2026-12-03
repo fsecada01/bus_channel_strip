@@ -17,9 +17,7 @@ pub struct ButterComp2Params {
     #[id = "comp_dry_wet"]
     pub comp_dry_wet: FloatParam,
 
-    /// #18: true restores the original fixed-shape envelope follower exactly
-    /// (bypasses the program-dependent release-time adaptation). Only
-    /// affects the FFI-wrapped Classic model.
+    /// No effect (ADR-0018). The ID is kept so that saved sessions and automation load.
     #[cfg(feature = "buttercomp2")]
     #[id = "comp_adaptive_env_bypass"]
     pub comp_adaptive_env_bypass: BoolParam,

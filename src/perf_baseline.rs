@@ -255,7 +255,11 @@ mod tests {
                 s
             }),
             ("API5500 EQ", with(&[("eq_bypass", 0.0)])),
-            ("ButterComp2", with(&[("comp_bypass", 0.0)])),
+            // Compress above 0: at 0 the Classic model takes its cheaper release path.
+            (
+                "ButterComp2",
+                with(&[("comp_bypass", 0.0), ("comp_compress", 0.5)]),
+            ),
             ("Pultec (min-phase)", with(&[("pultec_bypass", 0.0)])),
             (
                 "Pultec (linear-phase)",

@@ -30,7 +30,7 @@ Theme: **"Stop sounding digital."** v2.0 is a perceived-quality release. The cha
 - **TPT state-variable filters** in every EQ stage, and an optional **Linear Phase** Pultec (both detailed below).
 - **Hysteresis-modeled saturation** in Transformer and, opt-in, in Sheen WARMTH (detailed below).
 - **Stereo micro-detuning.** API5500, Pultec, Transformer and Sheen apply a small fixed per-channel frequency deviation (±0.3%) so the stereo image is not machine-identical. It is not an automatable parameter. See [ADR-0013](https://github.com/fsecada01/bus_channel_strip/blob/main/docs/adr/0013-stereo-micro-detuning.md).
-- **ButterComp2 adaptive envelope.** The Classic model's release adapts to the program material. The new `comp_adaptive_env_bypass` parameter restores the original fixed envelope exactly.
+- **ButterComp2 adaptive envelope** (removed after this beta, when the Classic model became a port of the original). The Classic model's release adapts to the program material. The new `comp_adaptive_env_bypass` parameter restores the original fixed envelope exactly.
 - **Punch true-peak detection** with intersample peak metering and a −1 dBTP default ceiling.
 - **Sheen WARMTH** now runs through the shared oversampler.
 
