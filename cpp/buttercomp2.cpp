@@ -3,79 +3,144 @@
 // Copyright (c) 2018 Chris Johnson (ButterComp2 algorithm from Airwindows, MIT License)
 // The upstream MIT notice is reproduced in THIRD_PARTY_NOTICES.md.
 #include "buttercomp2.h"
-#include <cmath>
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
-// ButterComp2 implementation based on Airwindows algorithm
-// Original: https://github.com/airwindows/airwindows (MIT License)
-// Adapted for FFI integration with Rust NIH-plug
+// Port of Airwindows ButterComp2 (plugins/WinVST/ButterComp2/ButterComp2Proc.cpp at
+// https://github.com/airwindows/airwindows). The per-sample maths follows the original.
+// Differences, all outside it (docs/adr/0018-classic-is-airwindows-buttercomp2.md):
+//   - no noise injection or output dither (nice-plug flushes denormals);
+//   - a non-finite input sample is read as silence, and the detector has a tiny floor, so
+//     bad input cannot leave the state non-finite;
+//   - a knob move is ramped across one block instead of stepping;
+//   - at Compress 0 the detector returns to rest (the original's stops there and keeps
+//     whatever gain reduction it had);
+//   - a gain reduction reading for the meter.
 
-// #18: program-dependent release adaptation. A per-block crest factor
-// (peak/RMS of the dry input, stereo-linked) is mapped to a release-time
-// multiplier and smoothed at block rate, so the release ballistic softens
-// on transient-dense material (drum bus) and tightens on sustained
-// material (vocal bus) instead of using one fixed shape for everything.
-// See docs/adr/0014-buttercomp2-adaptive-envelope.md.
 namespace {
-// Crest factor (dB) treated as "neutral" — a typical well-mixed bus signal.
-constexpr double kCrestRefDb = 9.0;
-// dB span mapped to one octave (2x) of release-time scaling.
-constexpr double kCrestRangeDb = 12.0;
-// Bounds on the release-time multiplier — kept modest ("slight" per the
-// issue) rather than the ~27x span FetCompressor's auto-release uses.
-constexpr double kMinReleaseScale = 0.6;
-constexpr double kMaxReleaseScale = 2.0;
-// Block-rate smoothing time constant for the release-scale estimate itself,
-// so it tracks the program material's character rather than jittering
-// block-to-block.
-constexpr double kCrestSmoothTcSeconds = 0.1;
-
-// #22: block-rate smoothing time constant for the GR meter reading — fast
-// enough to feel responsive, slow enough not to flicker between blocks.
+// Block-rate smoothing time constant for the GR meter reading: fast enough to feel
+// responsive, slow enough not to flicker between blocks.
 constexpr double kGrMeterSmoothTcSeconds = 0.05;
+// Keeps 1 / target finite. Only a long, one-sided signal below -1 can drive a target this low.
+constexpr double kMinTarget = 1.0e-10;
+// How fast the detector returns to rest at Compress 0.
+constexpr double kReleaseAtZeroTcSeconds = 0.05;
+// The sample rate the original's time constants are written for.
+constexpr double kReferenceRate = 44100.0;
+
+enum Side { kPos = 0, kNeg = 1 };
+
+struct Channel {
+    // The two interleaved compressors (A and B), each with a positive and a negative control.
+    double control_a[2];
+    double control_b[2];
+    double target[2];
+    double last_output;
+};
+
+struct Settings {
+    double compress; // A
+    double output;   // B
+    double dry_wet;  // C
+};
+
+// The values the original derives from its knobs at the top of every block.
+struct Derived {
+    double input_gain;
+    double comp_factor;
+    double output_gain; // makeup divisor
+    double output;
+    double wet;
+};
+
+Derived derive(const Settings& s) {
+    Derived d;
+    d.input_gain = std::pow(10.0, (s.compress * 14.0) / 20.0);
+    d.comp_factor = 0.012 * (s.compress / 135.0);
+    d.output_gain = (d.input_gain - 1.0) / 1.5 + 1.0;
+    d.output = s.output * 2.0;
+    d.wet = s.dry_wet;
+    return d;
+}
+
+void reset_channel(Channel& ch) {
+    for (int side = 0; side < 2; side++) {
+        ch.control_a[side] = 1.0;
+        ch.control_b[side] = 1.0;
+        ch.target[side] = 1.0;
+    }
+    ch.last_output = 0.0;
+}
+
+// One step of every detector value toward its resting value of 1 (unity gain).
+void relax_channel(Channel& ch, double step) {
+    for (int side = 0; side < 2; side++) {
+        ch.control_a[side] += (1.0 - ch.control_a[side]) * step;
+        ch.control_b[side] += (1.0 - ch.control_b[side]) * step;
+        ch.target[side] += (1.0 - ch.target[side]) * step;
+    }
+}
+
+double clamp_unit(double v) {
+    return std::max(0.0, std::min(1.0, v));
+}
+
+// One sample of one channel. `multiplier_out` receives the compressor's gain.
+double process_sample(Channel& ch, double dry, const Derived& d, double overall_scale,
+                      bool flip, double& multiplier_out) {
+    const double input = dry * d.input_gain;
+
+    // Recovery slows while the output has been high.
+    double remainder = d.comp_factor / (1.0 + std::fabs(ch.last_output));
+    remainder /= overall_scale;
+    const double divisor = 1.0 - remainder;
+
+    // Mirrored targets for the positive and negative halves of the wave.
+    double half[2];
+    double calc[2];
+    const double mirrored[2] = {input + 1.0, -input + 1.0};
+    for (int side = 0; side < 2; side++) {
+        const double v = std::max(0.0, mirrored[side]);
+        half[side] = std::min(1.0, v / 2.0);
+        ch.target[side] = std::max(kMinTarget, ch.target[side] * divisor + v * v * remainder);
+        const double inverse = 1.0 / ch.target[side];
+        calc[side] = inverse * inverse;
+    }
+
+    // Each of the four controls updates only when its side and its turn are active.
+    double* control = flip ? ch.control_a : ch.control_b;
+    const Side side = input > 0.0 ? kPos : kNeg;
+    control[side] = control[side] * divisor + calc[side] * remainder;
+
+    const double multiplier = control[kPos] * half[kPos] + control[kNeg] * half[kNeg];
+    multiplier_out = multiplier;
+
+    double output = input * multiplier / d.output_gain;
+    output *= d.output;
+    output = output * d.wet + dry * (1.0 - d.wet);
+    ch.last_output = output;
+    return output;
+}
 } // namespace
 
 struct ButterComp2State {
-    // Sample rate
     double sample_rate;
 
-    // Parameters (0.0 to 1.0 range)
-    double compress;
-    double output;
-    double dry_wet;
+    // Requested by the host, and what the last processed sample used.
+    Settings target;
+    Settings applied;
+    // False until a block has run since creation, reset or a skip: the next one takes the
+    // requested values at once instead of ramping from old ones.
+    bool ramp_primed;
 
-    // #18: true restores the original fixed-shape envelope follower exactly
-    // (release-time scale pinned to 1.0).
-    bool adaptive_envelope_bypass;
-    // Smoothed release-time multiplier derived from the input's crest
-    // factor. Persists across blocks; reset to 1.0 (neutral) in
-    // buttercomp2_reset so a transport restart doesn't carry over a stale
-    // learned value from unrelated prior material.
-    double crest_scale_smoothed;
-
-    // #22: block-rate smoothed linear gain factor (1.0 = no reduction),
-    // tracking the worst-case (most-reduced) sample across both channels in
-    // the most recent block. Read via buttercomp2_get_gain_reduction_db for
-    // the GUI GR meter — display only, not used in the audio path.
+    // Block-rate smoothed linear gain (1.0 = no reduction) of the most-reduced sample in a
+    // block, across both channels. Display only.
     double gr_meter_smoothed;
 
-    // Per-channel state variables (Left/Right)
-    double control_A_pos[2];
-    double control_A_neg[2];
-    double control_B_pos[2];
-    double control_B_neg[2];
-    double target_pos[2];
-    double target_neg[2];
-    double avg_A[2];
-    double avg_B[2];
-
-    // Additional state for dynamics
-    double dyn_A[2];
-    double dyn_B[2];
-
-    // FPFLIP for dithering
-    int fpflip;
+    Channel channels[2]; // left, right
+    // Which of the two interleaved compressors runs on this sample.
+    bool flip;
 };
 
 extern "C" {
@@ -83,23 +148,11 @@ extern "C" {
 ButterComp2State* buttercomp2_create(double sample_rate) {
     ButterComp2State* state = (ButterComp2State*)calloc(1, sizeof(ButterComp2State));
     if (!state) return nullptr;
-    
+
     state->sample_rate = sample_rate;
-    
-    // Initialize parameters
-    state->compress = 0.0;
-    state->output = 0.5;    // 0.5 = unity gain
-    state->dry_wet = 1.0;   // 1.0 = fully wet
-
-    // #18: adaptive envelope on by default (matches the roadmap's "stop
-    // sounding digital" default-on precedent set by #16's hysteresis).
-    state->adaptive_envelope_bypass = false;
-    state->crest_scale_smoothed = 1.0; // neutral — matches the fixed baseline
-    state->gr_meter_smoothed = 1.0;    // neutral — no reduction
-
-    // Initialize state variables to zero (calloc handles this)
-    state->fpflip = 1;
-    
+    // Compress 0, Output 0.5, fully wet: unity.
+    state->target = {0.0, 0.5, 1.0};
+    buttercomp2_reset(state);
     return state;
 }
 
@@ -111,204 +164,96 @@ void buttercomp2_destroy(ButterComp2State* state) {
 
 void buttercomp2_set_compress(ButterComp2State* state, double compress) {
     if (state) {
-        state->compress = std::max(0.0, std::min(1.0, compress));
+        state->target.compress = clamp_unit(compress);
     }
 }
 
 void buttercomp2_set_output(ButterComp2State* state, double output) {
     if (state) {
-        state->output = std::max(0.0, std::min(1.0, output));
+        state->target.output = clamp_unit(output);
     }
 }
 
 void buttercomp2_set_dry_wet(ButterComp2State* state, double dry_wet) {
     if (state) {
-        state->dry_wet = std::max(0.0, std::min(1.0, dry_wet));
+        state->target.dry_wet = clamp_unit(dry_wet);
     }
 }
 
-void buttercomp2_set_adaptive_envelope_bypass(ButterComp2State* state, bool bypass) {
+void buttercomp2_snap_parameters(ButterComp2State* state) {
     if (state) {
-        state->adaptive_envelope_bypass = bypass;
+        state->ramp_primed = false;
     }
 }
 
 void buttercomp2_reset(ButterComp2State* state) {
     if (!state) return;
-    
-    // Reset all state variables
-    for (int ch = 0; ch < 2; ch++) {
-        state->control_A_pos[ch] = 0.0;
-        state->control_A_neg[ch] = 0.0;
-        state->control_B_pos[ch] = 0.0;
-        state->control_B_neg[ch] = 0.0;
-        state->target_pos[ch] = 0.0;
-        state->target_neg[ch] = 0.0;
-        state->avg_A[ch] = 0.0;
-        state->avg_B[ch] = 0.0;
-        state->dyn_A[ch] = 0.0;
-        state->dyn_B[ch] = 0.0;
+
+    for (Channel& ch : state->channels) {
+        reset_channel(ch);
     }
-    state->crest_scale_smoothed = 1.0;
+    state->flip = false;
+    state->ramp_primed = false;
     state->gr_meter_smoothed = 1.0;
 }
 
-void buttercomp2_process_stereo(ButterComp2State* state, 
-                                float* left_channel, 
-                                float* right_channel, 
+void buttercomp2_process_stereo(ButterComp2State* state,
+                                float* left_channel,
+                                float* right_channel,
                                 int num_samples) {
-    if (!state || !left_channel || !right_channel) return;
-    
-    // Convert parameters to Airwindows ranges
-    double compress_amount = state->compress * 14.0; // 0-14 dB range
-    double output_gain = state->output * 2.0;        // 0-2x gain range
-    double wet = state->dry_wet;
-    double dry = 1.0 - wet;
-    
-    // Processing constants
-    const double one_over_sample_rate = 1.0 / state->sample_rate;
-    const double release_speed = 0.001 * one_over_sample_rate;
+    if (!state || !left_channel || !right_channel || num_samples <= 0) return;
 
-    // #18: measure this block's crest factor from the dry input (before any
-    // compression flattens it) and derive a release-time scale from it. Uses
-    // the *previous* call's smoothed value to process this block — fully
-    // causal, no added latency — then updates the smoothed value from this
-    // block's own stats (accumulated below, inline in the main loop below
-    // rather than a separate pass) for the next call. While bypassed,
-    // crest_scale_smoothed is frozen entirely (neither read for
-    // release_scale nor updated) so re-enabling adaptation later resumes
-    // from wherever it was left, instead of snapping in a value that drifted
-    // during the bypassed period.
-    double release_scale = state->adaptive_envelope_bypass ? 1.0 : state->crest_scale_smoothed;
-    const double dynamic_release_speed = release_speed * release_scale;
-    double crest_peak = 0.0;
-    double crest_sum_sq = 0.0;
+    if (!state->ramp_primed) {
+        state->applied = state->target;
+        state->ramp_primed = true;
+    }
+    const Settings start = state->applied;
+    const Settings end = state->target;
+    const bool ramping = start.compress != end.compress || start.output != end.output ||
+                         start.dry_wet != end.dry_wet;
 
-    // #22: worst-case (smallest) linear gain factor applied by either
-    // compression stage anywhere in this block, across both channels.
+    const double overall_scale = state->sample_rate / kReferenceRate;
+    Derived derived = derive(end);
     double block_min_gain = 1.0;
+    const double release_at_zero =
+        1.0 - std::exp(-1.0 / (kReleaseAtZeroTcSeconds * state->sample_rate));
+    float* channels[2] = {left_channel, right_channel};
 
     for (int i = 0; i < num_samples; i++) {
-        // Process both channels
-        float* channels[2] = {&left_channel[i], &right_channel[i]};
-
-        for (int ch = 0; ch < 2; ch++) {
-            double input_sample = (double)(*channels[ch]);
-            double dry_sample = input_sample;
-
-            if (!state->adaptive_envelope_bypass) {
-                double a = fabs(dry_sample);
-                if (a > crest_peak) crest_peak = a;
-                crest_sum_sq += dry_sample * dry_sample;
-            }
-
-            // Airwindows ButterComp2 algorithm implementation
-            
-            // Input conditioning
-            input_sample *= 1.0 + compress_amount * 0.1;
-            
-            // Bi-polar compression with butterfly processing
-            double pos_target = fabs(input_sample);
-            double neg_target = -fabs(input_sample);
-            
-            // Control smoothing with different time constants
-            state->target_pos[ch] = (state->target_pos[ch] * 0.999) + (pos_target * 0.001);
-            state->target_neg[ch] = (state->target_neg[ch] * 0.999) + (neg_target * 0.001);
-            
-            // Four compressors in butterfly configuration
-            double control_A = state->target_pos[ch] * compress_amount * 0.1;
-            double control_B = state->target_neg[ch] * compress_amount * 0.1;
-            
-            // Apply compression with different characteristics
-            double stage1_gain;
-            if (input_sample > 0.0) {
-                state->control_A_pos[ch] += (control_A - state->control_A_pos[ch]) * dynamic_release_speed;
-                stage1_gain = 1.0 / (1.0 + state->control_A_pos[ch]);
-                input_sample *= stage1_gain;
-            } else {
-                state->control_A_neg[ch] += (control_B - state->control_A_neg[ch]) * dynamic_release_speed;
-                stage1_gain = 1.0 / (1.0 + fabs(state->control_A_neg[ch]));
-                input_sample *= stage1_gain;
-            }
-
-            // Second stage of compression (parallel)
-            double abs_sample = fabs(input_sample);
-            if (abs_sample > state->avg_A[ch]) {
-                state->avg_A[ch] = abs_sample;
-            } else {
-                state->avg_A[ch] = (state->avg_A[ch] * 0.999) + (abs_sample * 0.001);
-            }
-
-            // Apply dynamic compression
-            double comp_ratio = 1.0 + (compress_amount * 0.1);
-            double stage2_gain = 1.0;
-            if (abs_sample > state->avg_A[ch] * 1.1) {
-                stage2_gain = 1.0 / comp_ratio;
-                input_sample *= stage2_gain;
-            }
-
-            // #22: track this sample's total applied gain for the GR meter.
-            double total_stage_gain = stage1_gain * stage2_gain;
-            if (total_stage_gain < block_min_gain) block_min_gain = total_stage_gain;
-
-            // Output stage.
-            // No inline hard clip: the dedicated Punch clipper at the end of
-            // the signal chain owns ceiling management. Clipping here robs the
-            // downstream clipper of headroom and aliases at native sample rate.
-            input_sample *= output_gain;
-
-            // Dry/Wet mix
-            double output_sample = (dry_sample * dry) + (input_sample * wet);
-            
-            // Dithering for final output
-            state->fpflip = !state->fpflip;
-            if (state->fpflip) {
-                output_sample += (double(rand()) / RAND_MAX - 0.5) * 1.0e-10;
-            }
-            
-            *channels[ch] = (float)output_sample;
+        if (ramping) {
+            const double t = double(i + 1) / double(num_samples);
+            derived = derive({start.compress + (end.compress - start.compress) * t,
+                              start.output + (end.output - start.output) * t,
+                              start.dry_wet + (end.dry_wet - start.dry_wet) * t});
         }
+        for (int ch = 0; ch < 2; ch++) {
+            double input = (double)channels[ch][i];
+            if (!std::isfinite(input)) input = 0.0;
+            if (derived.comp_factor == 0.0) {
+                relax_channel(state->channels[ch], release_at_zero);
+            }
+            double multiplier = 1.0;
+            const double output = process_sample(state->channels[ch], input, derived,
+                                                 overall_scale, state->flip, multiplier);
+            block_min_gain = std::min(block_min_gain, multiplier);
+            channels[ch][i] = (float)output;
+        }
+        // Shared by both channels, once per frame.
+        state->flip = !state->flip;
     }
+    state->applied = end;
 
-    // #18: fold this block's crest stats into the smoothed release-scale for
-    // the next call. Skipped while bypassed (see above) and on a
-    // near-silent block — silence carries no real crest information, and
-    // without this guard the 1e-9 floor below biases crest_db toward 0 dB
-    // (i.e. target_scale toward the *tightened* end) purely as a flooring
-    // artifact, not because anything about the material calls for it.
-    if (!state->adaptive_envelope_bypass && num_samples > 0 && crest_peak > 1e-6) {
-        double rms = std::sqrt(crest_sum_sq / (2.0 * num_samples));
-        double crest_db = 20.0 * std::log10(std::max(crest_peak, 1e-9) / std::max(rms, 1e-9));
-        // Inverted: higher crest factor (transient/bursty) -> smaller scale
-        // -> slower dynamic_release_speed -> softer release. Lower crest
-        // factor (sustained) -> larger scale -> tighter/faster release.
-        double target_scale = std::pow(2.0, (kCrestRefDb - crest_db) / kCrestRangeDb);
-        // std::min/max, not std::clamp (C++17-only) — matches this file's
-        // existing clamping style and avoids depending on the toolchain's
-        // default C++ standard on non-MSVC targets.
-        target_scale = std::max(kMinReleaseScale, std::min(kMaxReleaseScale, target_scale));
-
-        double block_duration_s = (double)num_samples / state->sample_rate;
-        double smooth_coeff = std::exp(-block_duration_s / kCrestSmoothTcSeconds);
-        state->crest_scale_smoothed =
-            smooth_coeff * state->crest_scale_smoothed + (1.0 - smooth_coeff) * target_scale;
-    }
-
-    // #22: block-rate smooth the GR meter reading toward this block's
-    // worst-case gain, independent of the adaptive-envelope bypass state —
-    // the meter should keep reading even when #18's adaptation is off.
-    if (num_samples > 0) {
-        double block_duration_s = (double)num_samples / state->sample_rate;
-        double gr_smooth_coeff = std::exp(-block_duration_s / kGrMeterSmoothTcSeconds);
-        state->gr_meter_smoothed =
-            gr_smooth_coeff * state->gr_meter_smoothed + (1.0 - gr_smooth_coeff) * block_min_gain;
-    }
+    const double block_duration_s = (double)num_samples / state->sample_rate;
+    const double smooth = std::exp(-block_duration_s / kGrMeterSmoothTcSeconds);
+    state->gr_meter_smoothed =
+        smooth * state->gr_meter_smoothed + (1.0 - smooth) * block_min_gain;
 }
 
 double buttercomp2_get_gain_reduction_db(ButterComp2State* state) {
     if (!state) return 0.0;
     double gain = std::max(state->gr_meter_smoothed, 1e-9);
-    return -20.0 * std::log10(gain);
+    // Rounding can leave the gain at rest a hair above 1.
+    return std::max(0.0, -20.0 * std::log10(gain));
 }
 
 } // extern "C"

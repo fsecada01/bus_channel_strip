@@ -9,7 +9,7 @@ extern "C" {
 #endif
 
 // ButterComp2 FFI wrapper for Rust integration
-// Based on Airwindows ButterComp2 algorithm (MIT License)
+// A port of Airwindows ButterComp2 (MIT License)
 
 typedef struct ButterComp2State ButterComp2State;
 
@@ -17,14 +17,14 @@ typedef struct ButterComp2State ButterComp2State;
 ButterComp2State* buttercomp2_create(double sample_rate);
 void buttercomp2_destroy(ButterComp2State* state);
 
-// Set parameters (0.0 to 1.0 range for Rust compatibility)
+// Set parameters: the original's three knobs, each 0.0 to 1.0
 void buttercomp2_set_compress(ButterComp2State* state, double compress);
 void buttercomp2_set_output(ButterComp2State* state, double output);
 void buttercomp2_set_dry_wet(ButterComp2State* state, double dry_wet);
 
-// #18: true disables the program-dependent release adaptation, restoring
-// the original fixed-shape envelope follower exactly.
-void buttercomp2_set_adaptive_envelope_bypass(ButterComp2State* state, bool bypass);
+// Take the next block's parameters at once instead of ramping to them (call after
+// the compressor sat a block out).
+void buttercomp2_snap_parameters(ButterComp2State* state);
 
 // Process stereo audio (in-place)
 void buttercomp2_process_stereo(ButterComp2State* state, 
@@ -32,7 +32,7 @@ void buttercomp2_process_stereo(ButterComp2State* state,
                                 float* right_channel, 
                                 int num_samples);
 
-// Reset state (for parameter changes or initialization)
+// Return to the initial state
 void buttercomp2_reset(ButterComp2State* state);
 
 // #22: current gain reduction in dB (0.0 = no reduction, positive = amount

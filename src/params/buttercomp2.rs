@@ -109,8 +109,8 @@ impl Default for ButterComp2Params {
             .with_unit("")
             .with_step_size(0.01),
 
-            // false = adaptive release-time scaling on by default, matching
-            // #16's default-ON-with-bypass precedent.
+            // No effect since Classic became a port of the original (ADR-0018); the ID stays
+            // so that saved sessions and automation still load.
             #[cfg(feature = "buttercomp2")]
             comp_adaptive_env_bypass: BoolParam::new("Comp Adaptive Env Bypass", false),
 

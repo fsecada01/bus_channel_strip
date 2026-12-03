@@ -5,10 +5,10 @@ with, the third-party work listed here. Each keeps its own license and copyright
 
 ## Airwindows ButterComp2
 
-The ButterComp2 compressor algorithm (the Classic model and the base of the VCA, Optical and FET models) comes
-from Airwindows by Chris Johnson: <https://github.com/airwindows/airwindows>. It is compiled into the plugin
+The ButterComp2 compressor algorithm (the Classic model only; the VCA, Optical and FET models are separate
+code) comes from Airwindows by Chris Johnson: <https://github.com/airwindows/airwindows>. It is compiled into the plugin
 from `cpp/buttercomp2.cpp` and `cpp/buttercomp2.h`, adapted for use through an `extern "C"` wrapper and
-extended here (program-dependent release, gain-reduction metering). Airwindows is released under the MIT
+extended here (parameter ramps, input safeguards, release at Compress 0, gain-reduction metering). Airwindows is released under the MIT
 license, which is compatible with the GPL, so the combined plugin is distributed under GPL-3.0-or-later while
 this code remains available under the MIT license below.
 

@@ -10,6 +10,9 @@
 
 Airwindows' ButterComp2 implements a "bi-polar, interleaved compression" design: four distinct compressors per channel running in parallel (two sensitive to positive swing, two to negative, alternating every sample at Nyquist to create a "butterfly" processing pattern), with dynamic release control that adapts to output level and custom dithering for noise shaping. This is a nontrivial, idiosyncratic algorithm with specific numerical behavior (double-precision internal state, class-AB push-pull processing) that gives ButterComp2 its characteristic "glue" sound. The question was whether to reimplement this algorithm from scratch in Rust or wrap the original C++ source via FFI.
 
+> **Correction (2026-12-02):** the code that shipped under this decision was not the Airwindows
+> algorithm. [ADR-0018](0018-classic-is-airwindows-buttercomp2.md) records the port that is.
+
 ## Decision
 
 **Wrap the original Airwindows C++ source via `extern "C"` FFI**, compiled through `build.rs` using the `cc` crate, rather than porting the algorithm to Rust. The state struct (`controlAposL/R`, `controlBposL/R`, `targetposL/R`, `lastOutputL/R`, dithering state, per the original `ButterComp2.h` layout) is heap-allocated once at initialization and accessed via pointer from the Rust side — never allocated on the audio thread.
