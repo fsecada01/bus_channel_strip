@@ -3,10 +3,10 @@
 //! Mouse wheel handling for the rack. When the cards are taller than the rack the wheel scrolls up
 //! and down (`ScrollView` does that, and sideways with Shift). When they are not, it pans sideways.
 //!
-//! Knobs and faders consume the wheel to adjust their value, so a scroll starts from anywhere else
-//! on a card. From then on they let the wheel by until the pointer moves (see [`is_panning`]): the
-//! cards slide under a still pointer, and a knob arriving there must not be turned by the same
-//! gesture.
+//! Knobs and faders consume a vertical wheel turn to adjust their value, and let a sideways scroll
+//! by. Once a scroll reaches the rack they let every wheel event by until the pointer moves (see
+//! [`control_takes_wheel`]): the cards slide under a still pointer, and a knob arriving there must
+//! not be turned by the same gesture.
 
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -27,9 +27,25 @@ thread_local! {
     static LAST_PAN: Cell<Pan> = const { Cell::new(None) };
 }
 
-/// Whether a wheel pan is under way, in which case a control must not take the wheel.
-pub(crate) fn is_panning(cx: &EventContext) -> bool {
-    holds(LAST_PAN.get(), Instant::now(), pointer(cx))
+/// Whether a knob or fader takes a wheel event with this vertical part. If not, it must leave the
+/// event unconsumed.
+pub(crate) fn control_takes_wheel(cx: &EventContext, y: f32) -> bool {
+    takes(y, LAST_PAN.get(), Instant::now(), pointer(cx))
+}
+
+/// A scroll with no vertical part is for the rack, and so is any scroll during a pan.
+fn takes(y: f32, last: Pan, now: Instant, pointer: (f32, f32)) -> bool {
+    y != 0.0 && !holds(last, now, pointer)
+}
+
+/// The pan after a scroll reaches the row. Any direction counts: sideways, diagonal (trackpad) and
+/// tilt wheel scrolls slide the cards too.
+fn noted(last: Pan, (x, y): (f32, f32), now: Instant, pointer: (f32, f32)) -> Pan {
+    if x != 0.0 || y != 0.0 {
+        Some((now, pointer))
+    } else {
+        last
+    }
 }
 
 fn pointer(cx: &EventContext) -> (f32, f32) {
@@ -61,9 +77,7 @@ impl View for PanRow {
     fn event(&mut self, cx: &mut EventContext, event: &mut Event) {
         event.map(|window_event, _| {
             if let WindowEvent::MouseScroll(x, y) = *window_event {
-                if x == 0.0 && y != 0.0 {
-                    LAST_PAN.set(Some((Instant::now(), pointer(cx))));
-                }
+                LAST_PAN.set(noted(LAST_PAN.get(), (x, y), Instant::now(), pointer(cx)));
             }
         });
     }
@@ -118,5 +132,20 @@ mod tests {
         assert!(!holds(last, start, (610.0, 400.0)));
         assert!(!holds(last, start, (600.0, 390.0)));
         assert!(!holds(last, start + PAN_REST, from));
+    }
+
+    #[test]
+    fn a_scroll_in_any_direction_pans_and_controls_only_take_a_vertical_one() {
+        let now = Instant::now();
+        let at = (600.0, 400.0);
+        assert_eq!(noted(None, (0.0, 0.0), now, at), None);
+        assert!(takes(1.0, None, now, at));
+        assert!(takes(-1.0, None, now, at));
+        // Left for the rack even before a pan has begun.
+        assert!(!takes(0.0, None, now, at));
+        for scroll in [(0.0, -1.0), (1.0, 0.0), (-1.0, 1.0)] {
+            let pan = noted(None, scroll, now, at);
+            assert!(!takes(1.0, pan, now, at), "{scroll:?} did not pan");
+        }
     }
 }

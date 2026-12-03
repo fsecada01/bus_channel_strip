@@ -275,8 +275,10 @@ impl View for ParamFader {
                     self.set_from_drag(cx, *x, *y);
                 }
             }
-            // Left unconsumed during a rack pan, so the pan carries on past this control.
-            WindowEvent::MouseScroll(_x, scroll_y) if !crate::pan_row::is_panning(cx) => {
+            // A sideways scroll, or any during a rack pan, is left unconsumed for the rack.
+            WindowEvent::MouseScroll(_x, scroll_y)
+                if crate::pan_row::control_takes_wheel(cx, *scroll_y) =>
+            {
                 self.scrolled_lines += scroll_y;
                 if self.scrolled_lines.abs() >= 1.0 {
                     let finer = cx.modifiers().shift();
