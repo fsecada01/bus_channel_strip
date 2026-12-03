@@ -118,16 +118,19 @@ The plugin currently exposes approximately 75–90 automation parameters across 
 
 ## FFI Boundary (ButterComp2)
 
-The ButterComp2 compressor is ported from [Airwindows](https://github.com/airwindows/airwindows) C++ source. It is wrapped in a thin `extern "C"` interface in `cpp/buttercomp2.cpp`:
+The Classic compressor is a port of [Airwindows](https://github.com/airwindows/airwindows) ButterComp2 (ADR-0018). It is wrapped in a thin `extern "C"` interface in `cpp/buttercomp2.cpp`:
 
 ```cpp
 extern "C" {
-    ButterComp2State* buttercomp2_create(float sample_rate);
+    ButterComp2State* buttercomp2_create(double sample_rate);
     void buttercomp2_destroy(ButterComp2State* state);
-    void buttercomp2_process(ButterComp2State* state,
-                             float* left, float* right,
-                             int num_samples,
-                             float compress, float output, float dry_wet);
+    void buttercomp2_set_compress(ButterComp2State* state, double compress);
+    void buttercomp2_set_output(ButterComp2State* state, double output);
+    void buttercomp2_set_dry_wet(ButterComp2State* state, double dry_wet);
+    void buttercomp2_process_stereo(ButterComp2State* state,
+                                    float* left, float* right,
+                                    int num_samples);
+    // plus snap_parameters, reset and get_gain_reduction_db
 }
 ```
 

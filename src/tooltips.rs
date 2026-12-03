@@ -39,10 +39,10 @@ pub fn get(param_id: &str) -> Option<&'static str> {
 
         // ── ButterComp2 (Airwindows-derived multi-model compressor) ────
         "comp_bypass" => Some("Bypasses the ButterComp2 compressor, passing audio through this slot unprocessed."),
-        "comp_compress" => Some("Legacy Classic-model compression amount (0-1); higher values apply more gain reduction."),
-        "comp_output" => Some("Legacy Classic-model makeup gain; 0.5 is unity, higher values add output level."),
+        "comp_compress" => Some("Classic-model compression (0-1): drives the compressor harder and speeds it up; loud material is pulled down and quiet material lifted slightly."),
+        "comp_output" => Some("Classic-model output gain; 0.5 is unity, 1.0 is +6 dB."),
         "comp_dry_wet" => Some("Blends compressed (wet) and unprocessed (dry) signal for parallel compression."),
-        "comp_adaptive_env_bypass" => Some("When on, disables program-dependent release-time adaptation and restores the original fixed-shape Classic-model envelope follower."),
+        "comp_adaptive_env_bypass" => Some("No effect. Kept so that saved sessions and automation still load."),
         "comp_model" => Some("Selects the active compressor topology: Classic, Optical, VCA, or 1176-style FET — switches which control surface below is live."),
         "comp_sc_hp" => Some("Sidechain high-pass corner shared by the Optical, VCA and FET detectors (no effect on Classic); removes low-frequency energy from the gain-reduction trigger so bass doesn't over-pump the compressor. 20 Hz is effectively off."),
         "comp_vca_thresh" => Some("VCA-model threshold, in dB — gain reduction begins once the input exceeds this level."),

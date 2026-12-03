@@ -446,7 +446,6 @@ impl BusChannelStrip {
                     self.params.buttercomp2.comp_compress.value(),
                     self.params.buttercomp2.comp_output.value(),
                     self.params.buttercomp2.comp_dry_wet.value(),
-                    self.params.buttercomp2.comp_adaptive_env_bypass.value(),
                 );
                 self.compressor.process(buffer);
                 self.compressor.get_gain_reduction_db()
@@ -562,6 +561,8 @@ impl BusChannelStrip {
         self.transformer.end_block();
         #[cfg(feature = "pultec")]
         self.pultec.end_block();
+        #[cfg(feature = "buttercomp2")]
+        self.compressor.end_block();
         #[cfg(feature = "buttercomp2")]
         self.fet_compressor.end_block();
         #[cfg(feature = "buttercomp2")]

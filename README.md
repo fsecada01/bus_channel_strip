@@ -54,7 +54,7 @@ The Windows and macOS installers install system-wide (the macOS `.pkg` uses `/Li
 - **Hardware-style GUI:** faceplates, knobs and faders rendered in Blender for every module.
 - **Presets:** 20 factory presets, a browser, and user save/load.
 - **Zoom levels and themes:** 75% to 200% zoom, plus a Daylight theme.
-- **Rebuilt sound engine:** TPT state-variable EQ filters, a Linear Phase Pultec, hysteresis-modeled saturation, stereo micro-detuning, a ButterComp2 adaptive envelope and Punch true-peak detection.
+- **Rebuilt sound engine:** TPT state-variable EQ filters, a Linear Phase Pultec, hysteresis-modeled saturation, stereo micro-detuning, Airwindows ButterComp2 as the Classic compressor and Punch true-peak detection.
 - **Faster:** a polyphase oversampler cut full-chain CPU about 3x in our benchmark.
 - **Installers:** Windows MSI and macOS pkg, unsigned for now.
 
@@ -111,7 +111,7 @@ Theme: **"Stop sounding digital."** A perceived-quality release targeting the fo
 - [x] **Optional linear-phase mode** on Pultec (mastering EQ) — windowed-sinc FIR with FFT convolution, ~512-sample latency at 4×.
 - [x] **Single-cell Preisach hysteresis model** in Transformer core + as an opt-in "tape" mode on Sheen WARMTH — gives saturation actual *memory* (output depends on input history, not just present input), which is what "lifeless" really means perceptually.
 - [x] **Per-channel coefficient micro-detuning** (TMT-style ±0.3%) on API5500, Pultec, Transformer, Sheen — produces natural stereo decorrelation rather than the unnaturally precise center image of identical L/R coefficients.
-- [x] **ButterComp2 adaptive envelope** — program-dependent attack curve that softens on transient-dense material (drum bus auto-softening, vocal bus auto-tightening).
+- [x] **ButterComp2 adaptive envelope** — program-dependent attack curve that softens on transient-dense material (drum bus auto-softening, vocal bus auto-tightening). *Removed again before 2.0.0: see ADR-0018.*
 - [x] **Punch true-peak detection** (ITU-R BS.1770-4) with intersample peak metering and a -1 dBTP default ceiling.
 
 ### UI track (weeks 4-10)
