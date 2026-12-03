@@ -34,7 +34,8 @@ The per-sample maths follows the original. These differences are deliberate:
   the numbers finite, the audio after 8 s of one-sided input came out about 3400 times over full
   scale.
   A signal that averages zero keeps the target near 1 or above, so it never meets the floor.
-- Exact digital silence updates both halves, which the original's injected noise did.
+- Exact digital silence updates both halves, so neither is left holding its reduction. In the
+  original, the added noise decides which half updates during silence.
 - A knob move is ramped across one block. A move made while the compressor sat a block out is not.
 - **At Compress 0 the detector returns to rest (50 ms time constant).** In the original the detector's
   speed is proportional to Compress, so at 0 it stops and keeps whatever gain reduction it had.
