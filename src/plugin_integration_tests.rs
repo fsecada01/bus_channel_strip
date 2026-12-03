@@ -1126,12 +1126,17 @@ mod tests {
 
         /// Process one block and return `(input, output)` of the left channel.
         fn block(&mut self) -> (Vec<f32>, Vec<f32>) {
+            self.block_at(0.1)
+        }
+
+        /// `block` with the tone at another level (0.0 for silence).
+        fn block_at(&mut self, amplitude: f32) -> (Vec<f32>, Vec<f32>) {
             use nice_plug::prelude::*;
 
             let input: Vec<f32> = (0..RIG_BLOCK)
                 .map(|i| {
                     let t = (self.position + i) as f32 / 48_000.0;
-                    0.1 * (core::f32::consts::TAU * 1000.0 * t).sin()
+                    amplitude * (core::f32::consts::TAU * 1000.0 * t).sin()
                 })
                 .collect();
             self.position += RIG_BLOCK;
@@ -1292,6 +1297,31 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Returning from global bypass into silence leaves only delayed bypass audio at the output.
+    /// There is nothing to compare it with, so Auto Gain must not move on it.
+    #[test]
+    fn test_auto_gain_survives_a_return_from_bypass_into_silence() {
+        let state = format!(
+            r#"{EMPTY_CHAIN}, "global_auto_gain": {{"bool": true}},
+                "pultec_linear_phase": {{"bool": true}}"#
+        );
+        let mut rig = Rig::new(&state);
+        rig.run(40);
+        rig.set("global_bypass", 1.0);
+        rig.run(4);
+        rig.set("input_gain", db(12.0));
+        rig.run(4);
+        rig.set("global_bypass", 0.0);
+        for _ in 0..8 {
+            rig.block_at(0.0);
+        }
+        // The latency is two blocks, so the third is the first full one of tone again.
+        rig.run(2);
+        let (_, output) = rig.block();
+        let ratio = peak(&output) / 0.1;
+        assert!((ratio - 1.0).abs() < 0.05, "level ratio {ratio}");
     }
 
     /// The trim is undone as it moves; only what the modules do is averaged over seconds.
