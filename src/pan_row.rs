@@ -6,7 +6,7 @@
 //! Knobs and faders consume a vertical wheel turn to adjust their value, and let a sideways scroll
 //! by. Once a scroll reaches the rack they let every wheel event by until the pointer moves (see
 //! [`control_takes_wheel`]): the cards slide under a still pointer, and a knob arriving there must
-//! not be turned by the same gesture.
+//! not be turned by the same gesture. Buttons and sliders in the rack take no wheel events at all.
 
 use std::cell::Cell;
 use std::time::{Duration, Instant};

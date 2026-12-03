@@ -10,6 +10,7 @@ use nice_plug::prelude::GuiContext;
 use vizia_plug::vizia::prelude::*;
 use vizia_plug::widgets::RawParamEvent;
 
+use crate::host_resize::ZoomReply;
 use crate::window_sizing::dragged_size;
 
 const GRIP_SIZE_PX: f32 = 18.0;
@@ -24,6 +25,7 @@ pub(crate) struct ResizeGrip {
     width: Arc<AtomicU32>,
     height: Arc<AtomicU32>,
     gui_context: Arc<dyn GuiContext>,
+    zoom_reply: Arc<ZoomReply>,
     drag: Option<Drag>,
     /// The size last given to the live window.
     applied: (u32, u32),
@@ -35,6 +37,7 @@ impl ResizeGrip {
         width: Arc<AtomicU32>,
         height: Arc<AtomicU32>,
         gui_context: Arc<dyn GuiContext>,
+        zoom_reply: Arc<ZoomReply>,
     ) {
         let applied = (
             width.load(Ordering::Relaxed),
@@ -45,6 +48,7 @@ impl ResizeGrip {
             width,
             height,
             gui_context,
+            zoom_reply,
             drag: None,
         }
         .build(cx, |_| {})
@@ -60,6 +64,15 @@ impl ResizeGrip {
         .cursor(CursorIcon::NwseResize);
     }
 
+    /// The size the window should have now: the saved one, unless it is fitted to the host's
+    /// answer to a zoom request.
+    fn live_size(&self) -> (u32, u32) {
+        self.zoom_reply.live_size((
+            self.width.load(Ordering::Relaxed),
+            self.height.load(Ordering::Relaxed),
+        ))
+    }
+
     fn apply(&mut self, cx: &mut EventContext, (width, height): (u32, u32)) {
         if self.applied != (width, height) {
             self.applied = (width, height);
@@ -73,6 +86,8 @@ impl ResizeGrip {
             gui_context.request_resize()
         });
         if let Some(size) = granted {
+            // After a refusal, the previous size may be one fitted to the host.
+            let size = self.zoom_reply.live_size(size);
             self.apply(cx, size);
         }
     }
@@ -113,15 +128,12 @@ impl View for ResizeGrip {
     }
 
     fn event(&mut self, cx: &mut EventContext, event: &mut Event) {
-        // Sent to every view on the idle tick after `HostResizable::set_size` stores a size, and
-        // after a state load. No `request_resize` here: `nice-plug` already makes one when it
-        // loads a state with the editor open.
+        // Sent to every view on the idle tick after `HostResizable::set_size` stores a size, after a
+        // zoom change, and after a state load. No `request_resize` here: `nice-plug` already makes
+        // one when it loads a state with the editor open.
         event.map(|param_event: &RawParamEvent, _| {
             if matches!(param_event, RawParamEvent::ParametersChanged) {
-                let size = (
-                    self.width.load(Ordering::Relaxed),
-                    self.height.load(Ordering::Relaxed),
-                );
+                let size = self.live_size();
                 self.apply(cx, size);
             }
         });
@@ -129,10 +141,7 @@ impl View for ResizeGrip {
             WindowEvent::MouseDown(MouseButton::Left) => {
                 self.drag = Some(Drag {
                     pointer: (cx.mouse().cursor_x, cx.mouse().cursor_y),
-                    size: (
-                        self.width.load(Ordering::Relaxed),
-                        self.height.load(Ordering::Relaxed),
-                    ),
+                    size: self.live_size(),
                 });
                 cx.capture();
                 meta.consume();
@@ -150,7 +159,10 @@ impl View for ResizeGrip {
                     let scale = cx.scale_factor();
                     let delta = ((x - drag.pointer.0) / scale, (y - drag.pointer.1) / scale);
                     let size = dragged_size(drag.size, delta);
-                    self.resize(cx, size);
+                    // A still pointer must not save a size that was only fitted to the host.
+                    if size != self.applied {
+                        self.resize(cx, size);
+                    }
                 }
             }
             _ => {}

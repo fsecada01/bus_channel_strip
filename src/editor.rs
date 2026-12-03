@@ -17,6 +17,7 @@ use vizia_plug::{create_vizia_editor, ViziaState, ViziaTheming};
 
 use crate::api5500::Api5500;
 use crate::components::{self, ModuleTheme};
+use crate::host_resize::ZoomReply;
 use crate::icons::{Icon, IconKind};
 use crate::presets::{self, Preset};
 use crate::pultec::PultecEQ;
@@ -192,6 +193,8 @@ pub struct Data {
     /// per-module hide flag. Set only via keyboard `1..7`; click-to-focus
     /// was removed when the slot body became the drag source.
     pub focused_slot: Signal<Option<usize>>,
+    /// Takes the host's answer to a zoom request, so it is not saved as the window size.
+    pub(crate) zoom_reply: Arc<ZoomReply>,
     /// Host callback surface. `AppEvent::SetZoom` uses this to ask the host
     /// to actually resize the plugin window once the new size has been
     /// written into `editor_state` (see `GuiContext::request_resize`).
@@ -421,13 +424,21 @@ impl Model for Data {
                 //   3. Call `GuiContext::request_resize()` so the host
                 //      actually resizes the plugin's parent window to match
                 //      (CLAP host-gui extension / VST3 `IPlugFrame::resizeView`,
-                //      both real implementations in nice-plug).
+                //      both real implementations in nice-plug). A size the host sets
+                //      while being asked fits the window but is not saved.
                 let clamped = crate::window_sizing::clamp_zoom_level(*level);
                 self.zoom_level.set(clamped);
                 let factor = crate::window_sizing::scale_factor_for_zoom(clamped);
                 self.editor_state.set_user_scale_factor(factor);
                 cx.emit(WindowEvent::SetUserScale(factor));
-                self.gui_context.request_resize();
+                let gui_context = &self.gui_context;
+                self.zoom_reply.ask(|| {
+                    gui_context.request_resize();
+                });
+                // Has `ResizeGrip` fit the window to the answer, or undo an earlier fit.
+                cx.emit_custom(
+                    Event::new(RawParamEvent::ParametersChanged).propagate(Propagation::Subtree),
+                );
             }
 
             AppEvent::ToggleTheme => {
@@ -993,42 +1004,49 @@ fn build_hide_button_for_type(cx: &mut Context, mt: ModuleType) {
         ModuleType::Api5500EQ => {
             let params = cx.data::<Data>().params.clone();
             ParamButton::new(cx, &params.routing.hide_api5500)
+                .disable_scroll_wheel()
                 .with_label("\u{00d7}")
                 .class("hide-btn");
         }
         ModuleType::ButterComp2 => {
             let params = cx.data::<Data>().params.clone();
             ParamButton::new(cx, &params.routing.hide_buttercomp2)
+                .disable_scroll_wheel()
                 .with_label("\u{00d7}")
                 .class("hide-btn");
         }
         ModuleType::PultecEQ => {
             let params = cx.data::<Data>().params.clone();
             ParamButton::new(cx, &params.routing.hide_pultec)
+                .disable_scroll_wheel()
                 .with_label("\u{00d7}")
                 .class("hide-btn");
         }
         ModuleType::DynamicEQ => {
             let params = cx.data::<Data>().params.clone();
             ParamButton::new(cx, &params.routing.hide_dynamic_eq)
+                .disable_scroll_wheel()
                 .with_label("\u{00d7}")
                 .class("hide-btn");
         }
         ModuleType::Transformer => {
             let params = cx.data::<Data>().params.clone();
             ParamButton::new(cx, &params.routing.hide_transformer)
+                .disable_scroll_wheel()
                 .with_label("\u{00d7}")
                 .class("hide-btn");
         }
         ModuleType::Punch => {
             let params = cx.data::<Data>().params.clone();
             ParamButton::new(cx, &params.routing.hide_punch)
+                .disable_scroll_wheel()
                 .with_label("\u{00d7}")
                 .class("hide-btn");
         }
         ModuleType::Haas => {
             let params = cx.data::<Data>().params.clone();
             ParamButton::new(cx, &params.routing.hide_haas)
+                .disable_scroll_wheel()
                 .with_label("\u{00d7}")
                 .class("hide-btn");
         }
@@ -1220,6 +1238,8 @@ pub(crate) fn create(
     let editor_state_for_data = editor_state.clone();
     let state = editor_state.clone();
     let (width, height) = (params.window_width.clone(), params.window_height.clone());
+    let zoom_reply = Arc::new(ZoomReply::default());
+    let zoom_reply_for_data = zoom_reply.clone();
     create_vizia_editor(editor_state, ViziaTheming::Custom, move |cx, gui_cx| {
         cx.add_stylesheet(COMPONENT_STYLES)
             .expect("Failed to add stylesheet");
@@ -1269,6 +1289,7 @@ pub(crate) fn create(
             editor_state: editor_state_for_data.clone(),
             daylight_theme: Signal::new(params.theme_daylight.load(Ordering::Relaxed)),
             focused_slot: Signal::new(None),
+            zoom_reply: zoom_reply_for_data.clone(),
             gui_context: gui_cx,
             factory_presets: Arc::new(presets::factory_presets()),
             user_presets: Signal::new({
@@ -1501,6 +1522,7 @@ pub(crate) fn create(
                 params.window_width.clone(),
                 params.window_height.clone(),
                 cx.data::<Data>().gui_context.clone(),
+                cx.data::<Data>().zoom_reply.clone(),
             );
         })
         .class("lunchbox-chassis")
@@ -1557,6 +1579,7 @@ pub(crate) fn create(
             state,
             width,
             height,
+            zoom_reply,
         }) as Box<dyn Editor>
     })
 }
@@ -2297,6 +2320,7 @@ fn build_led_indicator_for_type(cx: &mut Context, mt: ModuleType) {
             let params = cx.data::<Data>().params.clone();
             components::attach_tooltip(
                 ParamButton::new(cx, &params.api5500.eq_bypass)
+                    .disable_scroll_wheel()
                     .with_label("")
                     .class("module-led-indicator"),
                 "eq_bypass",
@@ -2306,6 +2330,7 @@ fn build_led_indicator_for_type(cx: &mut Context, mt: ModuleType) {
             let params = cx.data::<Data>().params.clone();
             components::attach_tooltip(
                 ParamButton::new(cx, &params.buttercomp2.comp_bypass)
+                    .disable_scroll_wheel()
                     .with_label("")
                     .class("module-led-indicator"),
                 "comp_bypass",
@@ -2315,6 +2340,7 @@ fn build_led_indicator_for_type(cx: &mut Context, mt: ModuleType) {
             let params = cx.data::<Data>().params.clone();
             components::attach_tooltip(
                 ParamButton::new(cx, &params.pultec.pultec_bypass)
+                    .disable_scroll_wheel()
                     .with_label("")
                     .class("module-led-indicator"),
                 "pultec_bypass",
@@ -2326,6 +2352,7 @@ fn build_led_indicator_for_type(cx: &mut Context, mt: ModuleType) {
                 let params = cx.data::<Data>().params.clone();
                 components::attach_tooltip(
                     ParamButton::new(cx, &params.dynamic_eq.dyneq_bypass)
+                        .disable_scroll_wheel()
                         .with_label("")
                         .class("module-led-indicator"),
                     "dyneq_bypass",
@@ -2336,6 +2363,7 @@ fn build_led_indicator_for_type(cx: &mut Context, mt: ModuleType) {
             let params = cx.data::<Data>().params.clone();
             components::attach_tooltip(
                 ParamButton::new(cx, &params.transformer.transformer_bypass)
+                    .disable_scroll_wheel()
                     .with_label("")
                     .class("module-led-indicator"),
                 "transformer_bypass",
@@ -2347,6 +2375,7 @@ fn build_led_indicator_for_type(cx: &mut Context, mt: ModuleType) {
                 let params = cx.data::<Data>().params.clone();
                 components::attach_tooltip(
                     ParamButton::new(cx, &params.punch.punch_bypass)
+                        .disable_scroll_wheel()
                         .with_label("")
                         .class("module-led-indicator"),
                     "punch_bypass",
@@ -2359,6 +2388,7 @@ fn build_led_indicator_for_type(cx: &mut Context, mt: ModuleType) {
                 let params = cx.data::<Data>().params.clone();
                 components::attach_tooltip(
                     ParamButton::new(cx, &params.haas.haas_bypass)
+                        .disable_scroll_wheel()
                         .with_label("")
                         .class("module-led-indicator"),
                     "haas_bypass",

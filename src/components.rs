@@ -374,6 +374,10 @@ pub fn create_toggle_button<'c, 'p, P, F>(
     );
 }
 
+// The `ParamButton`s below, and those on the card headers in `editor`, sit in the rack. Their wheel
+// handling is disabled: it would toggle them as a scroll or pan passed over, and keep the wheel
+// from the rack.
+
 /// Hardware-LED-style bypass button. Visual convention is inverted from the
 /// underlying BoolParam: when the module is ACTIVE (bypass=false) the button
 /// is lit green; when BYPASSED (bypass=true, i.e. ParamButton :checked) it
@@ -390,6 +394,7 @@ pub fn create_active_led_button<'c, 'p, F>(
 {
     attach_tooltip(
         ParamButton::new(cx, param_map(params))
+            .disable_scroll_wheel()
             .with_label("ACTIVE")
             .class("active-led-button")
             .height(Pixels(28.0))
@@ -413,6 +418,7 @@ pub fn create_on_button<'c, 'p, F>(
 {
     attach_tooltip(
         ParamButton::new(cx, param_map(params))
+            .disable_scroll_wheel()
             .with_label("ON")
             .class("on-button")
             .height(Pixels(28.0))
@@ -435,6 +441,7 @@ pub fn create_solo_button<'c, 'p, F>(
 {
     attach_tooltip(
         ParamButton::new(cx, param_map(params))
+            .disable_scroll_wheel()
             .with_label("SOLO")
             .class("solo-button")
             .height(Pixels(28.0))
@@ -462,6 +469,7 @@ pub fn create_dyneq_bool_button<'c, 'p, F>(
         VStack::new(cx, |cx| {
             Element::new(cx).height(Pixels(13.0)).width(Stretch(1.0));
             ParamButton::new(cx, param_map(params))
+                .disable_scroll_wheel()
                 .with_label(label)
                 .class("compact-toggle-button")
                 .height(Pixels(16.0))
@@ -489,6 +497,7 @@ pub fn create_expand_button<'c, 'p, F>(
 {
     ZStack::new(cx, |cx| {
         ParamButton::new(cx, param_map(params))
+            .disable_scroll_wheel()
             .with_label("")
             .width(Stretch(1.0))
             .height(Stretch(1.0));

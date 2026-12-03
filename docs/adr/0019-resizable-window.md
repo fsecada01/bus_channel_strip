@@ -30,5 +30,8 @@ nice-plug supports host resizing. Two things below it did not:
 ## Consequences
 
 - A vizia upgrade must also refresh the vendored copy, or drop it once upstream handles `SetSize`.
-- The five selector bars no longer change with the mouse wheel, so a scroll cannot switch them.
+- The five selector bars no longer change with the mouse wheel, so a scroll cannot switch them. Nor
+  do the buttons on the cards.
+- A size the host sets while it is being asked for a zoom change fits the window but is not saved. A
+  reply that arrives later cannot be told from a host resize, and is saved.
 - The header does not wrap. The corner grip stops at 1100 px before zoom.
