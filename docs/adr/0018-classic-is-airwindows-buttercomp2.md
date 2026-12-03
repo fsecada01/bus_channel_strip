@@ -35,7 +35,9 @@ The per-sample maths follows the original. These differences are deliberate:
   scale.
   A signal that averages zero keeps the target near 1 or above, so it never meets the floor.
 - Exact digital silence updates both halves, so neither is left holding its reduction. In the
-  original, the added noise decides which half updates during silence.
+  original, the added noise decides which half updates during silence, mostly the positive one,
+  so it comes back lopsided. After a 1 s gap at full Compress on a -3 dBFS 100 Hz tone, its
+  positive and negative peaks are -7.4 and -20.2 dBFS; here they are -7.1 and -7.2 dBFS.
 - A knob move is ramped across one block. A move made while the compressor sat a block out is not.
 - **At Compress 0 the detector returns to rest (50 ms time constant).** In the original the detector's
   speed is proportional to Compress, so at 0 it stops and keeps whatever gain reduction it had.
@@ -47,7 +49,12 @@ is gone. `comp_adaptive_env_bypass` stays as a parameter with no effect, so that
 automation still load.
 
 `classic_matches_the_upstream_algorithm` compares the C++ with a Rust transcription of the original
-loop. Both were written from the upstream source; neither is the Airwindows binary.
+loop. Both were written from the upstream source, so the port was also checked against the original
+itself on 2026-12-03: its three source files, compiled unmodified with a stand-in SDK header,
+against `cpp/buttercomp2.cpp`, over 400 combinations of 5 signals, 4 sample rates (44.1 to
+192 kHz) and knob settings. Without stretches of exact silence, the largest sample difference was
+2.4e-7 (-132 dBFS), which is float rounding. That harness is not in the repository, and the
+released Airwindows binary was not run.
 
 ## Consequences
 
