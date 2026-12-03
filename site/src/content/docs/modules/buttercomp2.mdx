@@ -32,18 +32,18 @@ The Classic card shows an **SC HP** knob. It does not change the sound on that m
 
 ## Classic (Airwindows ButterComp2)
 
-Chris Johnson's original ButterComp2 implements **four independent compressors per channel in a bipolar, interleaved configuration** — producing a complex, harmonically rich gain reduction character that feels more like analog hardware than conventional plugin compressors.
+Chris Johnson's ButterComp2 runs **four compressors per channel**: one pair for the positive half of the wave and one for the negative, in two sets that take alternate samples. It is slow and gentle. Loud material is pulled down, quiet material is lifted slightly, and transients pass.
 
 <Aside type="note" title="Airwindows FFI">
-The Classic model is compiled from [Chris Johnson's C++ source](https://github.com/airwindows/airwindows) via Rust FFI. Audio processing is called once per buffer — O(1) FFI overhead — for real-time safety. VCA, Optical, and FET are native Rust implementations.
+The Classic model is a C++ port of [Chris Johnson's source](https://github.com/airwindows/airwindows), called through Rust FFI. Audio processing is called once per buffer — O(1) FFI overhead — for real-time safety. VCA, Optical, and FET are native Rust implementations.
 </Aside>
 
 ### Controls
 
 | Control | Range | Description |
 |---------|-------|-------------|
-| **Compress** | 0.0 – 1.0 | Overall compression depth. Values above 0.6 become aggressive. Sweet spot: 0.30–0.55 for glue, 0.65–0.82 for NY parallel. |
-| **Output** | 0.0 – 1.0 | Post-compression makeup gain. Start at 0.75–0.85 and trim to match bypass level. |
+| **Compress** | 0.0 – 1.0 | Drives up to 14 dB into the compressor and makes it faster. `0.0` leaves the signal unchanged. |
+| **Output** | 0.0 – 1.0 | Output gain. `0.5` is unity, `1.0` is +6 dB. The compressor makes up much of its own level, so start at `0.5`. |
 | **Dry/Wet** | 0.0 – 1.0 | Parallel blend. `0.0` = fully dry, `1.0` = fully wet. This is the NY parallel blend control. |
 
 ### Quick-Start Settings
@@ -52,41 +52,49 @@ The Classic model is compiled from [Chris Johnson's C++ source](https://github.c
   <TabItem label="Subtle Mix Bus Glue">
     | Control | Value |
     |---------|-------|
-    | Compress | `0.42` |
-    | Output | `0.82` |
-    | Dry/Wet | `0.55` |
+    | Compress | `0.35` |
+    | Output | `0.50` |
+    | Dry/Wet | `1.00` |
 
-    Gentle cohesion that makes elements feel related without obvious compression artifacts. A good starting point for any genre where the mix bus is already balanced and just needs to breathe together.
+    Gentle on a bus peaking around -12 dBFS; several dB of reduction on sustained material near full scale.
   </TabItem>
   <TabItem label="NY Drums (Classic)">
     | Control | Value |
     |---------|-------|
-    | Compress | `0.78` |
-    | Output | `0.90` |
-    | Dry/Wet | `0.33` |
+    | Compress | `0.85` |
+    | Output | `0.50` |
+    | Dry/Wet | `0.35` |
 
-    Aggressive compression blended sparingly beneath the dry signal. Brings up room ambience, snare rattle, and hi-hat bleed. Transients ride through untouched on the dry path.
+    Heavy compression under the dry signal. Transients ride through on the dry path.
   </TabItem>
-  <TabItem label="Heavy Electronic Glue">
+  <TabItem label="Dense">
     | Control | Value |
     |---------|-------|
-    | Compress | `0.62` |
-    | Output | `0.95` |
-    | Dry/Wet | `0.78` |
+    | Compress | `0.65` |
+    | Output | `0.50` |
+    | Dry/Wet | `0.80` |
 
-    All elements welded into a single mass. Appropriate for electronic music where density and loudness take priority over preserved dynamics.
+    For material where density matters more than dynamics.
   </TabItem>
 </Tabs>
 
-### Tone Character by Compress Value
+### Level Change by Compress Value
 
-| Compress | Character |
-|----------|-----------|
-| 0.20 – 0.35 | Transparent — barely perceptible gain reduction, mainly adds harmonic glue |
-| 0.35 – 0.55 | Musical glue, sustain enhancement, gel between elements |
-| 0.55 – 0.70 | Assertive compression, audible gain reduction, dense character |
-| 0.70 – 0.85 | Heavy compression — use lower Dry/Wet for NY parallel blend |
-| 0.85 – 1.00 | Maximum compression — distortion character at high Dry/Wet values |
+Level change once settled, on a 100 Hz sine at 48 kHz, **Output** `0.5`, fully wet.
+
+| Compress | -24 dBFS peak in | -12 dBFS peak in | -3 dBFS peak in | Time to react | Time to recover |
+|----------|------------------|------------------|-----------------|---------------|-----------------|
+| 0.10 | +0.4 dB | -0.3 dB | -4.4 dB | 39 s | 26 s |
+| 0.35 | +1.2 dB | -0.2 dB | -8.2 dB | 12 s | 7 s |
+| 0.65 | +1.8 dB | -1.7 dB | -15.9 dB | 7 s | 4 s |
+| 0.85 | +2.0 dB | -4.3 dB | -22.5 dB | 6 s | 3 s |
+| 1.00 | +1.9 dB | -7.2 dB | -28.2 dB | 5 s | 2 s |
+
+The times are for 90% of the change, on a step from -24 to -3 dBFS and back.
+
+<Aside type="caution" title="Compress sets the speed as much as the depth">
+A low **Compress** does not mean little compression: it means the compression arrives, and leaves, very slowly. After turning **Compress** from high to low (but not to zero), expect the old gain reduction to hang on for a long time. At `0.00` it releases at once. Use VCA or FET when you need to catch transients.
+</Aside>
 
 ---
 

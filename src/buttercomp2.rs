@@ -1087,8 +1087,7 @@ extern "C" {
     fn buttercomp2_set_compress(state: *mut ButterComp2State, compress: f64);
     fn buttercomp2_set_output(state: *mut ButterComp2State, output: f64);
     fn buttercomp2_set_dry_wet(state: *mut ButterComp2State, dry_wet: f64);
-    /// #18: true restores the original fixed-shape envelope follower exactly.
-    fn buttercomp2_set_adaptive_envelope_bypass(state: *mut ButterComp2State, bypass: bool);
+    fn buttercomp2_snap_parameters(state: *mut ButterComp2State);
     fn buttercomp2_process_stereo(
         state: *mut ButterComp2State,
         left_channel: *mut f32,
@@ -1107,6 +1106,8 @@ extern "C" {
 /// Features 4 independent compressors per channel in bipolar, interleaved configuration
 pub struct ButterComp2 {
     state: *mut ButterComp2State,
+    /// Set by `process`, cleared by `end_block`.
+    ran: bool,
 }
 
 impl ButterComp2 {
@@ -1114,36 +1115,32 @@ impl ButterComp2 {
     pub fn new(sample_rate: f32) -> Self {
         let state = unsafe { buttercomp2_create(sample_rate as f64) };
         assert!(!state.is_null(), "Failed to create ButterComp2 state");
-        Self { state }
+        Self { state, ran: false }
     }
 
-    /// Update compressor parameters
+    /// Update compressor parameters: the original's three knobs, passed straight through.
     ///
     /// # Arguments
-    /// * `compress` - Compression amount (0.0 to 1.0, maps to 0-14dB)
-    /// * `output` - Output gain (0.0 to 1.0, maps to 0-2x gain)
-    /// * `dry_wet` - Dry/wet mix (0.0 = dry, 1.0 = wet)
-    /// * `adaptive_envelope_bypass` - #18: true disables the program-dependent
-    ///   release adaptation, restoring the original fixed-shape envelope
-    ///   follower exactly.
-    pub fn update_parameters(
-        &mut self,
-        compress: f32,
-        output: f32,
-        dry_wet: f32,
-        adaptive_envelope_bypass: bool,
-    ) {
-        // Scale parameters to prevent over-compression and distortion
-        let safe_compress = (compress * 0.5).clamp(0.0, 0.5); // Reduce max compression
-        let safe_output = (output * 0.8 + 0.2).clamp(0.2, 1.0); // Keep output in reasonable range
-        let safe_dry_wet = dry_wet.clamp(0.0, 1.0);
-
+    /// * `compress` - 0.0 to 1.0: up to 14 dB of drive into the compressor, and its speed
+    /// * `output` - 0.0 to 1.0: 0 to 2x gain, so 0.5 is unity
+    /// * `dry_wet` - 0.0 = dry, 1.0 = wet
+    pub fn update_parameters(&mut self, compress: f32, output: f32, dry_wet: f32) {
+        // Safety: self.state is the valid ButterComp2State* allocated in `new`.
         unsafe {
-            buttercomp2_set_compress(self.state, safe_compress as f64);
-            buttercomp2_set_output(self.state, safe_output as f64);
-            buttercomp2_set_dry_wet(self.state, safe_dry_wet as f64);
-            buttercomp2_set_adaptive_envelope_bypass(self.state, adaptive_envelope_bypass);
+            buttercomp2_set_compress(self.state, f64::from(compress));
+            buttercomp2_set_output(self.state, f64::from(output));
+            buttercomp2_set_dry_wet(self.state, f64::from(dry_wet));
         }
+    }
+
+    /// Call once per processed block (with at least one sample). A block without `process`
+    /// means the knobs may have moved unheard, so the next one must not ramp from old values.
+    pub fn end_block(&mut self) {
+        if !self.ran {
+            // Safety: as in `update_parameters`.
+            unsafe { buttercomp2_snap_parameters(self.state) }
+        }
+        self.ran = false;
     }
 
     /// Process audio buffer in place (stereo, lock-free, allocation-free).
@@ -1156,6 +1153,7 @@ impl ButterComp2 {
         if num_samples == 0 {
             return;
         }
+        self.ran = true;
 
         // Capture a *mut f32 to the start of each channel from the first sample
         // iteration. NIH-plug guarantees each channel is a contiguous, non-overlapping
@@ -1217,130 +1215,308 @@ mod tests {
 
     // ── ButterComp2 (FFI-wrapped Classic model) ─────────────────────────────────
 
-    /// Feed `n` samples of `signal` through a stereo `ButterComp2`, returning the
-    /// processed L channel (R is identical since the input is mono-sourced).
-    fn run_buttercomp2(
+    /// Process a stereo pair in blocks of `block` samples.
+    fn run_stereo(
         comp: &mut ButterComp2,
-        compress: f32,
-        adaptive_env_bypass: bool,
-        signal: &[f32],
-    ) -> Vec<f32> {
-        comp.update_parameters(compress, 0.5, 1.0, adaptive_env_bypass);
-        let n = signal.len();
-        let mut l: Vec<f32> = signal.to_vec();
-        let mut r: Vec<f32> = signal.to_vec();
-        let mut buf = Buffer::default();
-        unsafe {
-            buf.set_slices(n, |ss| {
-                ss.clear();
-                ss.push(&mut l);
-                ss.push(&mut r);
-            });
+        params: (f32, f32, f32),
+        input: (&[f32], &[f32]),
+        block: usize,
+    ) -> (Vec<f32>, Vec<f32>) {
+        let (compress, output, dry_wet) = params;
+        let (mut l, mut r) = (input.0.to_vec(), input.1.to_vec());
+        for (l, r) in l.chunks_mut(block).zip(r.chunks_mut(block)) {
+            comp.update_parameters(compress, output, dry_wet);
+            let n = l.len();
+            let mut buf = Buffer::default();
+            unsafe {
+                buf.set_slices(n, |ss| {
+                    ss.clear();
+                    ss.push(l);
+                    ss.push(r);
+                });
+            }
+            comp.process(&mut buf);
         }
-        comp.process(&mut buf);
-        l
+        (l, r)
     }
 
-    /// Feeds a long sustained-DC probe tone through `comp` in a single call and
-    /// returns the magnitude of the final sample. This algorithm's gain
-    /// reduction is purely multiplicative on the input (silence always
-    /// outputs silence regardless of internal state), so release-time
-    /// differences can't be observed by watching recovery-to-silence — they
-    /// only show up as how far gain reduction has *converged* by a given
-    /// sample count while the input stays non-zero. A larger magnitude here
-    /// means less gain reduction had accumulated, i.e. slower convergence.
-    fn probe_convergence(comp: &mut ButterComp2, adaptive_env_bypass: bool) -> f32 {
-        let n = 2_000_000;
-        let probe = vec![0.9_f32; n];
-        let out = run_buttercomp2(comp, 1.0, adaptive_env_bypass, &probe);
-        out[n - 1].abs()
+    /// Output 0.5 (unity), fully wet, the same signal on both channels.
+    fn run_buttercomp2(comp: &mut ButterComp2, compress: f32, signal: &[f32]) -> Vec<f32> {
+        run_stereo(comp, (compress, 0.5, 1.0), (signal, signal), signal.len()).0
+    }
+
+    fn sine(amp: f32, hz: f32, sr: f32, n: usize) -> Vec<f32> {
+        (0..n)
+            .map(|i| amp * (std::f32::consts::TAU * hz * i as f32 / sr).sin())
+            .collect()
+    }
+
+    /// Airwindows ButterComp2's per-sample loop (`ButterComp2Proc.cpp`, MIT, Chris Johnson),
+    /// without its noise and dither, kept here as the ground truth for the C++ port.
+    fn upstream_reference(
+        sr: f64,
+        (a, b, c): (f64, f64, f64),
+        left: &[f32],
+        right: &[f32],
+    ) -> (Vec<f32>, Vec<f32>) {
+        #[derive(Clone, Copy)]
+        struct Channel {
+            control_a: [f64; 2],
+            control_b: [f64; 2],
+            target: [f64; 2],
+            last_output: f64,
+        }
+        let rest = Channel {
+            control_a: [1.0; 2],
+            control_b: [1.0; 2],
+            target: [1.0; 2],
+            last_output: 0.0,
+        };
+        let overallscale = sr / 44_100.0;
+        let inputgain = 10f64.powf(a * 14.0 / 20.0);
+        let compfactor = 0.012 * (a / 135.0);
+        let output = b * 2.0;
+        let outputgain = (inputgain - 1.0) / 1.5 + 1.0;
+        let mut state = [rest; 2];
+        let mut flip = false;
+        let mut out = (Vec::new(), Vec::new());
+        for (l, r) in left.iter().zip(right) {
+            let mut frame = [f64::from(*l), f64::from(*r)];
+            for (sample, ch) in frame.iter_mut().zip(&mut state) {
+                let dry = *sample;
+                let x = dry * inputgain;
+                let remainder = compfactor / (1.0 + ch.last_output.abs()) / overallscale;
+                let divisor = 1.0 - remainder;
+                let mut half = [0.0; 2];
+                let mut calc = [0.0; 2];
+                for (side, signed) in [x, -x].into_iter().enumerate() {
+                    let v = (signed + 1.0).max(0.0);
+                    half[side] = (v / 2.0).min(1.0);
+                    ch.target[side] = ch.target[side] * divisor + v * v * remainder;
+                    calc[side] = (1.0 / ch.target[side]).powi(2);
+                }
+                let side = usize::from(x <= 0.0);
+                let control = if flip {
+                    &mut ch.control_a
+                } else {
+                    &mut ch.control_b
+                };
+                control[side] = control[side] * divisor + calc[side] * remainder;
+                let multiplier = control[0] * half[0] + control[1] * half[1];
+                let wet = x * multiplier / outputgain * output;
+                *sample = wet * c + dry * (1.0 - c);
+                ch.last_output = *sample;
+            }
+            flip = !flip;
+            out.0.push(frame[0] as f32);
+            out.1.push(frame[1] as f32);
+        }
+        out
     }
 
     #[test]
-    fn test_buttercomp2_adaptive_env_softens_convergence_after_transient_material() {
-        let sr = 44_100.0_f32;
-        // Bursty warm-up material: loud spikes separated by silence, driving a
-        // high crest factor (well above the 9 dB neutral reference) so the
-        // smoothed release-scale settles at the 0.6x floor (softer/slower
-        // response to the probe that follows).
-        let burst_len = 512;
-        let mut warmup = Vec::new();
-        for _ in 0..40 {
-            warmup.push(1.0_f32);
-            warmup.extend(std::iter::repeat_n(0.0_f32, burst_len - 1));
+    fn classic_matches_the_upstream_algorithm() {
+        for sr in [44_100.0_f32, 48_000.0, 96_000.0] {
+            let left = sine(0.8, 110.0, sr, 20_000);
+            let right: Vec<f32> = sine(0.3, 997.0, sr, 20_000)
+                .iter()
+                .zip(sine(0.6, 60.0, sr, 20_000))
+                .map(|(a, b)| a + b)
+                .collect();
+            for params in [
+                (0.0_f32, 0.5_f32, 1.0_f32),
+                (0.35, 0.5, 1.0),
+                (1.0, 0.8, 1.0),
+                (0.7, 0.25, 0.4),
+            ] {
+                let mut comp = ButterComp2::new(sr);
+                let got = run_stereo(&mut comp, params, (&left, &right), 256);
+                let wide = (
+                    f64::from(params.0),
+                    f64::from(params.1),
+                    f64::from(params.2),
+                );
+                let want = upstream_reference(f64::from(sr), wide, &left, &right);
+                for (name, got, want) in [("L", &got.0, &want.0), ("R", &got.1, &want.1)] {
+                    for (i, (g, w)) in got.iter().zip(want).enumerate() {
+                        assert!(
+                            (g - w).abs() < 1e-6,
+                            "{sr} Hz {params:?} {name} sample {i}: {g} vs {w}"
+                        );
+                    }
+                }
+            }
         }
+    }
 
-        let mut adaptive = ButterComp2::new(sr);
-        run_buttercomp2(&mut adaptive, 1.0, false, &warmup);
-        let adaptive_probe = probe_convergence(&mut adaptive, false);
+    /// Settled level change in dB of a 100 Hz sine of amplitude `amp`.
+    fn level_change_db(compress: f32, amp: f32) -> f32 {
+        let sr = 48_000.0;
+        let input = sine(amp, 100.0, sr, 5 * 48_000);
+        let out = run_buttercomp2(&mut ButterComp2::new(sr), compress, &input);
+        let energy = |s: &[f32]| s[4 * 48_000..].iter().map(|v| v * v).sum::<f32>();
+        10.0 * (energy(&out) / energy(&input)).log10()
+    }
 
-        // Baseline: identical warm-up and probe, but bypassed throughout, so
-        // release-scale stays pinned at the fixed 1.0x baseline.
-        let mut bypass = ButterComp2::new(sr);
-        run_buttercomp2(&mut bypass, 1.0, true, &warmup);
-        let bypass_probe = probe_convergence(&mut bypass, true);
-
-        assert!(
-            adaptive_probe > bypass_probe,
-            "transient-warmed adaptive response should have accumulated less gain \
-             reduction (softer/slower) than the fixed baseline over the same probe \
-             window: adaptive={adaptive_probe:.6}, bypass={bypass_probe:.6}"
-        );
+    /// The levels measured from the original algorithm on 2026-12-02.
+    #[test]
+    fn classic_compresses_loud_signals_and_lifts_quiet_ones() {
+        for (compress, amp, want) in [
+            (0.5, 0.05, 1.68),
+            (0.5, 0.9, -7.48),
+            (1.0, 0.05, 2.18),
+            (1.0, 0.9, -24.58),
+        ] {
+            let got = level_change_db(compress, amp);
+            assert!(
+                (got - want).abs() < 0.1,
+                "compress {compress}, amplitude {amp}: {got} dB, want {want}"
+            );
+        }
     }
 
     #[test]
-    fn test_buttercomp2_adaptive_env_tightens_convergence_after_sustained_material() {
-        let sr = 44_100.0_f32;
-        // Sustained low-crest warm-up: a full-scale sine (~3 dB crest, well
-        // below the 9 dB neutral reference) so the smoothed release-scale
-        // settles above 1.0x (tighter/faster response to the probe).
-        let omega = 2.0 * core::f32::consts::PI * 220.0 / sr;
-        let warmup: Vec<f32> = (0..20_000)
-            .map(|i| 0.9 * (omega * i as f32).sin())
-            .collect();
-
-        let mut adaptive = ButterComp2::new(sr);
-        run_buttercomp2(&mut adaptive, 1.0, false, &warmup);
-        let adaptive_probe = probe_convergence(&mut adaptive, false);
-
-        let mut bypass = ButterComp2::new(sr);
-        run_buttercomp2(&mut bypass, 1.0, true, &warmup);
-        let bypass_probe = probe_convergence(&mut bypass, true);
-
-        assert!(
-            adaptive_probe < bypass_probe,
-            "sustained-warmed adaptive response should have accumulated more gain \
-             reduction (tighter/faster) than the fixed baseline over the same probe \
-             window: adaptive={adaptive_probe:.6}, bypass={bypass_probe:.6}"
-        );
+    fn classic_is_unity_at_the_default_settings() {
+        let input = sine(0.9, 100.0, 48_000.0, 4_800);
+        let out = run_buttercomp2(&mut ButterComp2::new(48_000.0), 0.0, &input);
+        for (x, y) in input.iter().zip(&out) {
+            assert!((x - y).abs() < 1e-6, "{y} vs {x}");
+        }
     }
 
     #[test]
-    fn test_buttercomp2_reset_clears_crest_scale_state() {
-        // After a bursty warm-up (which pulls crest_scale_smoothed away from
-        // 1.0), reset() should restore the neutral baseline exactly, so a
-        // post-reset probe converges identically to a never-warmed-up instance.
-        let sr = 44_100.0_f32;
-        let burst_len = 512;
-        let mut warmup = Vec::new();
-        for _ in 0..40 {
-            warmup.push(1.0_f32);
-            warmup.extend(std::iter::repeat_n(0.0_f32, burst_len - 1));
-        }
+    fn classic_output_does_not_depend_on_the_block_size() {
+        let input = sine(0.9, 100.0, 48_000.0, 4_097);
+        let run = |block| {
+            run_stereo(
+                &mut ButterComp2::new(48_000.0),
+                (0.8, 0.5, 1.0),
+                (&input, &input),
+                block,
+            )
+        };
+        assert_eq!(run(input.len()), run(63));
+    }
 
-        let mut comp = ButterComp2::new(sr);
-        run_buttercomp2(&mut comp, 1.0, false, &warmup);
+    /// A knob move is spread over a block; a move made while the compressor sat out is not.
+    #[test]
+    fn classic_ramps_a_knob_move_but_not_one_made_while_skipped() {
+        let input = [0.5_f32; 256];
+        let block = |comp: &mut ButterComp2, output| {
+            let out = run_stereo(comp, (0.0, output, 1.0), (&input, &input), 256).0;
+            comp.end_block();
+            out
+        };
+        let mut comp = ButterComp2::new(48_000.0);
+        block(&mut comp, 1.0);
+        let moved = block(&mut comp, 0.5);
+        assert!(moved[0] > 0.99, "{}", moved[0]);
+        assert!((moved[255] - 0.5).abs() < 1e-6, "{}", moved[255]);
+
+        block(&mut comp, 1.0);
+        block(&mut comp, 1.0);
+        comp.end_block(); // a block in which it did not run
+        let returned = block(&mut comp, 0.5);
+        assert!((returned[0] - 0.5).abs() < 1e-6, "{}", returned[0]);
+    }
+
+    /// Seconds of one-sided input must not wind the gain up into a burst on the audio after it.
+    #[test]
+    fn classic_gain_stays_bounded_after_one_sided_input() {
+        for dc in [-1.0_f32, -0.5, -0.3, 0.5, 1.0] {
+            let mut comp = ButterComp2::new(48_000.0);
+            let held = vec![dc; 8 * 48_000];
+            run_stereo(&mut comp, (1.0, 0.5, 1.0), (&held, &held), 480);
+            let input = sine(0.5, 100.0, 48_000.0, 4 * 48_000);
+            let out = run_stereo(&mut comp, (1.0, 0.5, 1.0), (&input, &input), 480).0;
+            let peak = out.iter().fold(0.0_f32, |p, v| p.max(v.abs()));
+            // At most the makeup's 1.36x times the capped detector's 2x.
+            assert!(peak < 1.5, "after {dc}: peak {peak}");
+        }
+    }
+
+    /// One absurdly large (but finite) sample must not mute half of the wave for seconds.
+    #[test]
+    fn classic_recovers_from_a_huge_input_sample() {
+        let input = sine(0.5, 100.0, 48_000.0, 48_000);
+        let mut spiked = input.clone();
+        spiked[100] = 1.0e30;
+        let run = |signal: &[f32]| {
+            run_stereo(
+                &mut ButterComp2::new(48_000.0),
+                (1.0, 0.5, 1.0),
+                (signal, signal),
+                480,
+            )
+            .0
+        };
+        let (clean, out) = (run(&input), run(&spiked));
+        for i in 24_000..48_000 {
+            assert!(
+                (out[i] - clean[i]).abs() < 0.05,
+                "sample {i}: {} vs {}",
+                out[i],
+                clean[i]
+            );
+        }
+    }
+
+    /// Exact digital silence must let both halves of the detector recover, not only one.
+    #[test]
+    fn classic_recovers_both_halves_during_digital_silence() {
+        let loud = sine(0.9, 100.0, 48_000.0, 5 * 48_000);
+        let silence = vec![0.0_f32; 20 * 48_000];
+        let quiet = sine(0.01, 100.0, 48_000.0, 480);
+        let mut comp = ButterComp2::new(48_000.0);
+        for signal in [&loud, &silence] {
+            run_stereo(&mut comp, (1.0, 0.5, 1.0), (signal, signal), 480);
+        }
+        let out = run_stereo(&mut comp, (1.0, 0.5, 1.0), (&quiet, &quiet), 480).0;
+        let fresh = run_stereo(
+            &mut ButterComp2::new(48_000.0),
+            (1.0, 0.5, 1.0),
+            (&quiet, &quiet),
+            480,
+        )
+        .0;
+        for (i, (a, b)) in out.iter().zip(&fresh).enumerate() {
+            assert!((a - b).abs() < 5e-4, "sample {i}: {a} vs {b}");
+        }
+    }
+
+    /// The original's detector stops at Compress 0 and would hold whatever reduction it had.
+    #[test]
+    fn classic_releases_when_compress_returns_to_zero() {
+        let input = sine(0.9, 100.0, 48_000.0, 48_000);
+        let mut comp = ButterComp2::new(48_000.0);
+        run_stereo(&mut comp, (1.0, 0.5, 1.0), (&input, &input), 256);
+        let out = run_stereo(&mut comp, (0.0, 0.5, 1.0), (&input, &input), 256).0;
+        for (i, (x, y)) in input.iter().zip(&out).enumerate().skip(24_000) {
+            assert!((x - y).abs() < 1e-3, "sample {i}: {y} vs {x}");
+        }
+    }
+
+    #[test]
+    fn classic_reset_restores_the_initial_state() {
+        let input = sine(0.9, 100.0, 48_000.0, 9_600);
+        let mut comp = ButterComp2::new(48_000.0);
+        let first = run_buttercomp2(&mut comp, 1.0, &input);
         comp.reset();
-        let post_reset_probe = probe_convergence(&mut comp, false);
+        assert_eq!(run_buttercomp2(&mut comp, 1.0, &input), first);
+    }
 
-        let mut fresh = ButterComp2::new(sr);
-        let fresh_probe = probe_convergence(&mut fresh, false);
-
-        assert!(
-            (post_reset_probe - fresh_probe).abs() < 1e-6,
-            "reset() should clear crest_scale_smoothed back to neutral: \
-             post_reset={post_reset_probe:.8}, fresh={fresh_probe:.8}"
-        );
+    /// One bad sample must not silence or poison the compressor until the host resets it.
+    #[test]
+    fn classic_recovers_from_a_non_finite_input() {
+        let input = sine(0.5, 100.0, 48_000.0, 9_600);
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut comp = ButterComp2::new(48_000.0);
+            let mut poisoned = input.clone();
+            poisoned[100] = bad;
+            let out = run_buttercomp2(&mut comp, 1.0, &poisoned);
+            assert!(out.iter().all(|v| v.is_finite()), "{bad}");
+            assert!(out[4_800..].iter().any(|v| v.abs() > 0.01), "{bad}");
+        }
     }
 
     // ── #22 ButterComp2 (Classic) GR meter accessor ─────────────────────────────
@@ -1355,7 +1531,7 @@ mod tests {
     fn test_buttercomp2_gr_accessor_positive_when_reducing() {
         let mut comp = ButterComp2::new(44100.0);
         let signal = vec![0.9_f32; 20_000];
-        run_buttercomp2(&mut comp, 1.0, false, &signal);
+        run_buttercomp2(&mut comp, 1.0, &signal);
         let gr = comp.get_gain_reduction_db();
         assert!(gr > 0.0, "expected positive GR reading, got {gr}");
         assert!(gr.is_finite());
@@ -1365,7 +1541,7 @@ mod tests {
     fn test_buttercomp2_gr_accessor_resets_to_zero() {
         let mut comp = ButterComp2::new(44100.0);
         let signal = vec![0.9_f32; 20_000];
-        run_buttercomp2(&mut comp, 1.0, false, &signal);
+        run_buttercomp2(&mut comp, 1.0, &signal);
         assert!(comp.get_gain_reduction_db() > 0.0);
         comp.reset();
         assert_eq!(comp.get_gain_reduction_db(), 0.0);

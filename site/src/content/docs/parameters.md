@@ -70,9 +70,9 @@ Controls follow the Airwindows parameter convention (0.0–1.0 normalized ranges
 
 | Parameter Name | ID | Range | Default | Unit | Notes |
 |---------------|-----|-------|---------|------|-------|
-| Compress | `comp_compress` | 0–1 | 0 | — | Classic model only. Compression amount. 0 = no compression, 1 = maximum |
-| Comp Output | `comp_output` | 0–1 | 0.5 | — | Classic model only. Output level. 0.5 = unity gain |
-| Comp Adaptive Env Bypass | `comp_adaptive_env_bypass` | on/off | off | — | New in v2.0. On restores the original fixed envelope follower exactly. Off (default) lets the Classic model's release adapt to the program material. Only affects the Classic model |
+| Compress | `comp_compress` | 0–1 | 0 | — | Classic model only. Drive and speed of the compressor. 0 = unchanged signal, 1 = maximum |
+| Comp Output | `comp_output` | 0–1 | 0.5 | — | Classic model only. Output gain, 0 to 2x. 0.5 = unity |
+| Comp Adaptive Env Bypass | `comp_adaptive_env_bypass` | on/off | off | — | No effect. Kept so that saved sessions and automation still load. |
 
 ### VCA model controls
 

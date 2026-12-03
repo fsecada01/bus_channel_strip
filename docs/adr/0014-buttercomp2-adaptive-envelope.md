@@ -1,6 +1,6 @@
 # ADR-0014: ButterComp2 Program-Dependent Release Adaptation
 
-**Status**: Implemented
+**Status**: Superseded by [ADR-0018](0018-classic-is-airwindows-buttercomp2.md). The code this adapted was removed.
 
 **Deciders**: Project (Claude Code orchestration session), issue #18
 
