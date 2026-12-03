@@ -252,7 +252,8 @@ impl View for ParamKnob {
                     self.set_from_drag(cx, *y);
                 }
             }
-            WindowEvent::MouseScroll(_x, scroll_y) => {
+            // Left unconsumed during a rack pan, so the pan carries on past this control.
+            WindowEvent::MouseScroll(_x, scroll_y) if !crate::pan_row::is_panning(cx) => {
                 self.scrolled_lines += scroll_y;
                 if self.scrolled_lines.abs() >= 1.0 {
                     let finer = cx.modifiers().shift();

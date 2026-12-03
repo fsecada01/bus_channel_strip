@@ -121,6 +121,8 @@ where
 
     ZStack::new(cx, |cx| {
         ParamSlider::new(cx, param_map(params))
+            // A wheel pan across the rack would switch models as they passed under the pointer.
+            .disable_scroll_wheel()
             .height(Stretch(1.0))
             .width(Stretch(1.0));
         Label::new(cx, tooltip_text)

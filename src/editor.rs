@@ -1411,7 +1411,7 @@ pub(crate) fn create(
                 build_gain_strip(cx, "IN", |p| &p.global.input_gain);
 
                 ScrollView::new(cx, |cx| {
-                    HStack::new(cx, |cx| {
+                    crate::pan_row::PanRow::new(cx, |cx| {
                         for slot_idx in 0..7_usize {
                             create_dynamic_module_slot(cx, slot_idx);
                         }
@@ -1419,12 +1419,15 @@ pub(crate) fn create(
                     .class("lunchbox-slots")
                     .height(Stretch(1.0))
                     // Inner width is driven by the slot widths themselves
-                    // (fixed 280px × N + gaps). Auto lets the HStack size to
+                    // (fixed 280px × N + gaps). Auto lets the row size to
                     // its children so ScrollView can detect overflow.
                     .width(Auto)
                     .gap(Pixels(4.0));
                 })
                 .class("strip-scroll")
+                // The cards always take the rack's height, so there is nothing to scroll
+                // vertically.
+                .show_vertical_scrollbar(false)
                 .height(Stretch(1.0))
                 .width(Stretch(1.0));
 

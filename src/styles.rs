@@ -152,6 +152,18 @@ pub const COMPONENT_STYLES: &str = r#"
     border-radius: 8px;
 }
 
+/* vizia hides the handle until the rack is hovered and paints the track light,
+   which reads as a dead bar with nothing to drag. */
+.strip-scroll > scrollbar.horizontal {
+    height: 12px;
+    background-color: #0c0f14;
+}
+
+.strip-scroll > scrollbar.horizontal > .thumb {
+    opacity: 1;
+    background-color: #66748a;
+}
+
 /* Opaque fill is REQUIRED: ScrollView with transparent inner content causes
    Skia to composite translated text over stale pixels during horizontal
    scroll, producing a ghost/smear trail at the head and tail of the strip.
@@ -1920,6 +1932,14 @@ scrollbar .thumb:hover {
 
 .theme-daylight .lunchbox-slots {
     background-color: #d2ccbc;
+}
+
+.theme-daylight .strip-scroll > scrollbar.horizontal {
+    background-color: #c2bcaa;
+}
+
+.theme-daylight .strip-scroll > scrollbar.horizontal > .thumb {
+    background-color: #7d7565;
 }
 
 .theme-daylight .plugin-title {
