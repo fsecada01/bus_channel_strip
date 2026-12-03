@@ -31,6 +31,8 @@ use nice_plug::prelude::*;
 #[cfg(feature = "gui")]
 use std::sync::atomic::AtomicBool;
 #[cfg(feature = "gui")]
+use std::sync::atomic::AtomicU32;
+#[cfg(feature = "gui")]
 use std::sync::Arc;
 #[cfg(feature = "gui")]
 use vizia_plug::ViziaState;
@@ -70,12 +72,25 @@ pub struct BusChannelStripParams {
     #[cfg(feature = "gui")]
     #[persist = "ui-theme-daylight"]
     pub theme_daylight: Arc<AtomicBool>,
+
+    /// Window size before the zoom factor, set by dragging the corner grip. `editor_state`
+    /// reads these to size the window.
+    #[cfg(feature = "gui")]
+    #[persist = "ui-window-width"]
+    pub window_width: Arc<AtomicU32>,
+    #[cfg(feature = "gui")]
+    #[persist = "ui-window-height"]
+    pub window_height: Arc<AtomicU32>,
 }
 
 // Not derivable: the `gui` build seeds `editor_state` via `editor::default_state()`.
 #[allow(clippy::derivable_impls)]
 impl Default for BusChannelStripParams {
     fn default() -> Self {
+        #[cfg(feature = "gui")]
+        let window_width = Arc::new(AtomicU32::new(crate::window_sizing::BASE_WINDOW_WIDTH));
+        #[cfg(feature = "gui")]
+        let window_height = Arc::new(AtomicU32::new(crate::window_sizing::BASE_WINDOW_HEIGHT));
         Self {
             global: GlobalParams::default(),
             api5500: Api5500Params::default(),
@@ -89,9 +104,13 @@ impl Default for BusChannelStripParams {
             routing: RoutingParams::default(),
 
             #[cfg(feature = "gui")]
-            editor_state: crate::editor::default_state(),
+            editor_state: crate::editor::default_state(window_width.clone(), window_height.clone()),
             #[cfg(feature = "gui")]
             theme_daylight: Arc::new(AtomicBool::new(false)),
+            #[cfg(feature = "gui")]
+            window_width,
+            #[cfg(feature = "gui")]
+            window_height,
         }
     }
 }

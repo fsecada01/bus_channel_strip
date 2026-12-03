@@ -7,7 +7,7 @@ use nice_plug::plugin::ParamValue;
 use nice_plug::prelude::*;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 use vizia_plug::vizia::prelude::*;
@@ -1187,19 +1187,14 @@ fn module_type_subtitle(mt: ModuleType) -> &'static str {
 ///
 /// These match `crate::window_sizing::BASE_WINDOW_{WIDTH,HEIGHT}` — the
 /// zoom-level → real-window-size table anchors on this same base size.
-pub(crate) fn default_state() -> Arc<ViziaState> {
-    // `new_with_default_scale_factor`'s scale factor is a `#[persist]`ed
-    // field (see `BusChannelStripParams::editor_state`, issue #20): it's
-    // restored from the saved session before the editor is first spawned,
-    // so the real host window opens at the last-chosen zoom's size
-    // (base size x `window_sizing::scale_factor_for_zoom`) instead of always resetting
-    // to the 1300x860 default. Within a session, `AppEvent::SetZoom`
-    // resizes the host window live.
+pub(crate) fn default_state(width: Arc<AtomicU32>, height: Arc<AtomicU32>) -> Arc<ViziaState> {
+    // The zoom factor and the dragged size are both persisted, so the window reopens as it was
+    // left. `AppEvent::SetZoom` and the corner grip resize it live.
     ViziaState::new_with_default_scale_factor(
-        || {
+        move || {
             (
-                crate::window_sizing::BASE_WINDOW_WIDTH,
-                crate::window_sizing::BASE_WINDOW_HEIGHT,
+                width.load(Ordering::Relaxed),
+                height.load(Ordering::Relaxed),
             )
         },
         1.0,
@@ -1493,6 +1488,13 @@ pub(crate) fn create(
                         .top(cursor_y_signal.map(|y| Pixels(*y + 14.0)));
                 });
             }
+
+            crate::resize_grip::ResizeGrip::place(
+                cx,
+                params.window_width.clone(),
+                params.window_height.clone(),
+                cx.data::<Data>().gui_context.clone(),
+            );
         })
         .class("lunchbox-chassis")
         // Keyboard shortcuts (Esc, 1..7) are routed through

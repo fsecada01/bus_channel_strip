@@ -30,6 +30,21 @@ pub const MIN_WINDOW_HEIGHT: u32 = 750;
 pub const MAX_WINDOW_WIDTH: u32 = 2400;
 pub const MAX_WINDOW_HEIGHT: u32 = 1400;
 
+/// Bounds for dragging the window's corner, before the zoom factor.
+pub const DRAG_MIN_SIZE: (u32, u32) = (MIN_WINDOW_WIDTH, 500);
+pub const DRAG_MAX_SIZE: (u32, u32) = (2600, 1600);
+
+/// The window size after dragging the corner by `delta`, both before the zoom factor.
+pub(crate) fn dragged_size(start: (u32, u32), delta: (f32, f32)) -> (u32, u32) {
+    let axis = |from: u32, by: f32, min: u32, max: u32| {
+        (from as f32 + by).round().clamp(min as f32, max as f32) as u32
+    };
+    (
+        axis(start.0, delta.0, DRAG_MIN_SIZE.0, DRAG_MAX_SIZE.0),
+        axis(start.1, delta.1, DRAG_MIN_SIZE.1, DRAG_MAX_SIZE.1),
+    )
+}
+
 /// Discrete zoom levels (percent of the base window size) the GUI's zoom
 /// buttons cycle through.
 pub const ZOOM_LEVELS: [u8; 5] = [75, 100, 125, 150, 200];
@@ -102,6 +117,15 @@ pub(crate) fn zoom_level_for_scale_factor(scale_factor: f64) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dragged_size_follows_the_pointer_within_bounds() {
+        let base = (BASE_WINDOW_WIDTH, BASE_WINDOW_HEIGHT);
+        assert_eq!(dragged_size(base, (0.0, 0.0)), base);
+        assert_eq!(dragged_size(base, (100.4, -200.0)), (1400, 660));
+        assert_eq!(dragged_size(base, (-9e3, -9e3)), DRAG_MIN_SIZE);
+        assert_eq!(dragged_size(base, (9e3, 9e3)), DRAG_MAX_SIZE);
+    }
 
     #[test]
     fn clamp_zoom_level_accepts_known_levels() {

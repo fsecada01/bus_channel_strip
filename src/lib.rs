@@ -102,6 +102,8 @@ mod icons;
 #[cfg(feature = "gui")]
 mod knob;
 #[cfg(feature = "gui")]
+mod resize_grip;
+#[cfg(feature = "gui")]
 mod styles;
 #[cfg(feature = "gui")]
 mod ui_assets;

@@ -4201,7 +4201,6 @@ dependencies = [
 [[package]]
 name = "vizia_baseview"
 version = "0.4.0"
-source = "git+https://github.com/vizia/vizia?rev=bbf98e643333d2533983f5866296036c34284018#bbf98e643333d2533983f5866296036c34284018"
 dependencies = [
  "baseview",
  "gl",
