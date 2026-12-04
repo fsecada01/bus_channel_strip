@@ -395,6 +395,7 @@ impl Model for Data {
                 if gone {
                     self.set_graph(None);
                 }
+                self.sync_view_switches();
                 // A state load can bring another zoom: keep the buttons and CSS with it.
                 let level = crate::window_sizing::zoom_level_for_scale_factor(self.window.zoom());
                 if self.zoom_level.get() != level {
@@ -717,6 +718,21 @@ impl Data {
     fn set_aids(&mut self, switches: u32) {
         self.params.aids.store(switches, Ordering::Relaxed);
         self.aids.set(switches);
+    }
+
+    /// A state load can bring other meter switches and another scale.
+    fn sync_view_switches(&mut self) {
+        let switches = self.params.aids.load(Ordering::Relaxed);
+        if self.aids.get() != switches {
+            self.aids.set(switches);
+            if metering::ears_only(switches) {
+                self.set_graph(None);
+            }
+        }
+        let scale = self.params.meter_scale.load(Ordering::Relaxed);
+        if self.meter_scale.get() != scale {
+            self.meter_scale.set(scale);
+        }
     }
 
     /// Opens, moves or closes the graph popover and points the audio taps at its module.

@@ -385,6 +385,16 @@ impl TapRing {
         self.written.store(start + len as u64, Ordering::Release);
     }
 
+    /// **Audio thread only.** Appends `len` samples of silence.
+    pub fn push_silence(&self, len: usize) {
+        let start = self.written.load(Ordering::Relaxed);
+        for i in len.saturating_sub(TAP_LEN)..len {
+            let at = (start + i as u64) as usize & (TAP_LEN - 1);
+            self.samples[at].store(0.0_f32.to_bits(), Ordering::Relaxed);
+        }
+        self.written.store(start + len as u64, Ordering::Release);
+    }
+
     /// Copies the newest `out.len()` samples, oldest first. False, with `out` unusable, when fewer
     /// than that have arrived since `since` or the writer overtook the copy.
     pub fn latest(&self, since: u64, out: &mut [f32]) -> bool {
@@ -486,6 +496,17 @@ mod tests {
         assert_eq!(taps.selected(), 2);
         taps.release(2);
         assert_eq!(taps.selected(), TAP_NONE);
+    }
+
+    #[test]
+    fn silence_pushes_the_old_audio_out() {
+        let ring = TapRing::new();
+        push(&ring, &[1.0; 8], &[1.0; 8]);
+        ring.push_silence(4);
+        let mut out = [9.0; 6];
+        assert!(ring.latest(0, &mut out));
+        assert_eq!(out, [1.0, 1.0, 0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(ring.written(), 12);
     }
 
     #[test]

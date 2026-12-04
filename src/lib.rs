@@ -684,6 +684,18 @@ impl BusChannelStrip {
     }
 
     /// Taps and meters the signal about to enter module `code`.
+    /// No module runs under global bypass, so the graphs and the correlation reading are given
+    /// silence rather than left showing the last audio.
+    #[cfg(feature = "gui")]
+    fn watch_bypassed(&mut self, watch: Watch, samples: usize) {
+        if watch.tapped != usize::from(metering::TAP_NONE) {
+            self.taps.pre.push_silence(samples);
+            self.taps.post.push_silence(samples);
+        }
+        self.meter_states.correlation = Default::default();
+        self.meters.set_correlation(None);
+    }
+
     #[cfg(feature = "gui")]
     fn watch_pre(&self, watch: Watch, code: usize, buffer: &Buffer) {
         if watch.tapped == code {
@@ -1472,6 +1484,7 @@ impl Plugin for BusChannelStrip {
             {
                 self.meter_end(watch, false, buffer);
                 self.meter_end(watch, true, buffer);
+                self.watch_bypassed(watch, buffer.samples());
             }
             #[cfg(feature = "pultec")]
             self.pultec.process_bypassed(buffer);
