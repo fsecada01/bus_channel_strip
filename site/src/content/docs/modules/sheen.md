@@ -80,7 +80,7 @@ The full synthesis lives in `docs/adr/0006-sheen-pinned-master-end-polish.md` in
 
 **Brass plate** — replaces the static "API Bus Channel Strip" label with a brushed-brass surface. Hover brightens it; click flips the chassis to the Sheen back view. While the back view is open, the plate stays glowing so you know how to flip back.
 
-**Back view layout** — header with `← STRIP VIEW` button + `SHEEN` brass wordmark; master-bypass strip with `MASTER BYPASS` toggle and `↺ RESTORE FACTORY` button on the right; five vertical slider columns (BODY / PRESENCE / AIR / WARMTH / WIDTH) with per-stage bypass below each slider.
+**Back view layout** — header with `← STRIP VIEW` button + `SHEEN` brass wordmark; master-bypass strip with `MASTER BYPASS` toggle and `↺ RESTORE FACTORY` button on the right; a graph of the EQ curve over the audio spectrum, and input and output meters (both hidden by `EARS ONLY`); five vertical slider columns (BODY / PRESENCE / AIR / WARMTH / WIDTH) with per-stage bypass below each slider.
 
 **Mutual exclusion** — the Sheen back view and the Dynamic EQ back view are mutually exclusive. Opening one auto-closes the other. `Esc` closes any open back view.
 

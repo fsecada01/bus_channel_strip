@@ -15,13 +15,15 @@ use vizia_plug::vizia::vg;
 use vizia_plug::widgets::{ParamButton, ParamButtonExt, RawParamEvent};
 use vizia_plug::{create_vizia_editor, ViziaState, ViziaTheming};
 
-use crate::api5500::Api5500;
+use crate::analyzer::SpectrumGraph;
 use crate::components::{self, ModuleTheme};
+use crate::eq_curve::EqCurve;
+use crate::graph_popover::{GraphFeed, GraphPanel};
 use crate::host_resize::{HostResizable, SavedSize, WindowSettings};
 use crate::icons::{Icon, IconKind};
+use crate::level_meter::{CardMeter, StripMeter};
+use crate::metering::{self, MeterScale, Meters, Taps, SHEEN_CODE, TAP_NONE};
 use crate::presets::{self, Preset};
-use crate::pultec::PultecEQ;
-use crate::sheen::SheenModule;
 use crate::spectral;
 use crate::styles::COMPONENT_STYLES;
 use crate::{BusChannelStripParams, ModuleType};
@@ -43,6 +45,12 @@ pub enum DropPos {
 
 #[derive(Debug, Clone)]
 pub enum AppEvent {
+    /// Shows or hides the meters of one module (a `metering` code).
+    ToggleMeters(usize),
+    /// Hides, or brings back, every meter and graph.
+    ToggleEarsOnly,
+    /// Next numbering of the IN and OUT meters.
+    CycleMeterScale,
     /// Emitted from a slot's `on_drag` callback the moment vizia detects
     /// drag-start (cursor leaves source view with LMB held). Sets the
     /// reactive `drag_source` so eligible drop targets can light up.
@@ -50,7 +58,10 @@ pub enum AppEvent {
     /// Emitted from a slot's `on_drop` callback. `position` is computed
     /// from cursor X within the target slot's bounds at release time.
     /// Handler resolves the actual reorder against `drag_source`.
-    DropOnSlot { target: usize, position: DropPos },
+    DropOnSlot {
+        target: usize,
+        position: DropPos,
+    },
     /// Cancel any in-flight drag without committing. Wired to Esc and to
     /// a defensive `MouseLeave` on the chassis root (vizia#407 / baseview
     /// stuck-capture mitigation).
@@ -59,7 +70,10 @@ pub enum AppEvent {
     /// while a drag is in flight. Drives the directional drop indicator
     /// (left bar / full ring / right bar) and lets the user see the resolved
     /// drop intent before releasing.
-    DragHover { target: usize, position: DropPos },
+    DragHover {
+        target: usize,
+        position: DropPos,
+    },
     /// Assign a specific ModuleType to a slot. Used by the library picker
     /// (Empty slot → fill with chosen module) and the eject action
     /// (filled slot → ModuleType::Empty).
@@ -80,6 +94,17 @@ pub enum AppEvent {
     OpenDynEq,
     /// Return from DynEQ back view to the strip front view.
     CloseDynEq,
+    /// A card's GRAPH button: open that module's popover, or close it if it is the one open.
+    ToggleGraph(GraphPanel),
+    CloseGraph,
+    /// Any mouse press, physical px. Closes the popover when it lands on another card.
+    PointerPressed {
+        x: f32,
+        y: f32,
+        scale: f32,
+    },
+    /// Where the rack currently sits, physical px.
+    RackMoved(BoundingBox),
     /// Open the Sheen back view (brass-plate click). Mutually exclusive
     /// with `OpenDynEq` — opening one closes the other.
     OpenSheen,
@@ -100,7 +125,9 @@ pub enum AppEvent {
     RequestAnalysis,
     /// Apply one band's analysis suggestion (0–3) to that DynEQ band.
     #[cfg(feature = "dynamic_eq")]
-    ApplySuggestion { band: usize },
+    ApplySuggestion {
+        band: usize,
+    },
     /// Apply every available analysis suggestion.
     #[cfg(feature = "dynamic_eq")]
     ApplyAllSuggestions,
@@ -158,6 +185,20 @@ pub struct Data {
     /// Mutually exclusive with `dyneq_open` — handlers for either Open*
     /// event clear the other so the model never has two back views true.
     pub sheen_open: Signal<bool>,
+    /// The open graph popover, if any.
+    pub graph: Signal<Option<GraphPanel>>,
+    /// Taps feeding the popover; the audio thread reads which module is selected.
+    pub taps: Arc<Taps>,
+    /// Levels from the audio thread.
+    pub meters: Arc<Meters>,
+    /// The saved meter switches, mirrored for the widgets. Bits as in `metering`.
+    pub aids: Signal<u32>,
+    /// The saved `metering::MeterScale` code, mirrored for the header button.
+    pub meter_scale: Signal<u8>,
+    /// The rack's bounds, physical px.
+    pub rack_bounds: BoundingBox,
+    /// `rack_bounds` when the open graph was placed.
+    graph_rack: BoundingBox,
     /// GUI-only expand state for each of the 4 DynEQ bands. Never accessed from audio thread.
     pub dyneq_band_expand: Arc<[AtomicBool; 4]>,
     /// Incremented on every ToggleDynEQBand — used as a Memo dependency to trigger .display() re-evaluation.
@@ -168,8 +209,6 @@ pub struct Data {
     pub analysis_result: Arc<spectral::AnalysisResult>,
     /// audio → GUI: Punch's true-peak (ITU-R BS.1770-4) meter reading.
     pub true_peak_data: Arc<spectral::TruePeakData>,
-    /// audio → GUI: ButterComp2 gain reduction, dB (issue #22 inline metering).
-    pub buttercomp2_gr_data: Arc<spectral::LevelMeterData>,
     /// audio → GUI: Transformer saturation level (issue #22 inline metering).
     pub transformer_sat_data: Arc<spectral::LevelMeterData>,
     /// audio → GUI: Punch saturation level (issue #22 inline metering).
@@ -302,6 +341,7 @@ impl Model for Data {
         event.map(|win: &WindowEvent, _| match win {
             WindowEvent::KeyDown(code, _) => match code {
                 Code::Escape => {
+                    self.set_graph(None);
                     self.focused_slot.set(None);
                     self.drag_source.set(None);
                     self.drop_target.set(None);
@@ -347,6 +387,15 @@ impl Model for Data {
             // `params` itself is a plain `Arc`, not a tracked Signal.
             if matches!(e, RawParamEvent::ParametersChanged) {
                 self.params_gen.update(|g| *g = g.wrapping_add(1));
+                // The graph's module may have moved, been hidden or left the rack.
+                let gone = self.graph.get().is_some_and(|g| {
+                    slot_module_type(&self.params, g.slot) != g.module
+                        || is_module_hidden(&self.params, g.module)
+                });
+                if gone {
+                    self.set_graph(None);
+                }
+                self.sync_view_switches();
                 // A state load can bring another zoom: keep the buttons and CSS with it.
                 let level = crate::window_sizing::zoom_level_for_scale_factor(self.window.zoom());
                 if self.zoom_level.get() != level {
@@ -356,7 +405,48 @@ impl Model for Data {
         });
 
         event.map(|e: &AppEvent, _| match e {
+            AppEvent::ToggleGraph(panel) => {
+                if metering::ears_only(self.aids.get()) {
+                    return;
+                }
+                let open = self.graph.get().is_some_and(|g| g.module == panel.module);
+                self.set_graph((!open).then_some(*panel));
+            }
+            AppEvent::CloseGraph => self.set_graph(None),
+            AppEvent::PointerPressed { x, y, scale } => {
+                let left = self
+                    .graph
+                    .get()
+                    .is_some_and(|g| g.is_left_by_press(*x, *y, self.rack_bounds, *scale));
+                if left {
+                    self.set_graph(None);
+                }
+            }
+            AppEvent::RackMoved(bounds) => {
+                self.rack_bounds = *bounds;
+                // A resized window leaves the popover behind.
+                if crate::graph_popover::rack_resized(self.graph_rack, *bounds) {
+                    self.set_graph(None);
+                }
+            }
+            AppEvent::ToggleMeters(code) => {
+                self.set_aids(metering::toggle_meters(self.aids.get(), *code));
+            }
+            AppEvent::ToggleEarsOnly => {
+                self.set_aids(self.aids.get() ^ metering::EARS_ONLY);
+                if metering::ears_only(self.aids.get()) {
+                    self.set_graph(None);
+                }
+            }
+            AppEvent::CycleMeterScale => {
+                let next = MeterScale::from_code(self.meter_scale.get()).next();
+                self.params
+                    .meter_scale
+                    .store(next.code(), Ordering::Relaxed);
+                self.meter_scale.set(next.code());
+            }
             AppEvent::OpenDynEq => {
+                self.set_graph(None);
                 self.dyneq_open.set(true);
                 // Mutual exclusion with Sheen back view.
                 self.sheen_open.set(false);
@@ -365,6 +455,7 @@ impl Model for Data {
                 self.dyneq_open.set(false);
             }
             AppEvent::OpenSheen => {
+                self.set_graph(None);
                 self.sheen_open.set(true);
                 // Mutual exclusion with DynEQ back view.
                 self.dyneq_open.set(false);
@@ -415,6 +506,7 @@ impl Model for Data {
             }
 
             AppEvent::SetZoom(level) => {
+                self.set_graph(None);
                 // Real, live host-window resize (issue #20). Three steps,
                 // per vizia#701 + vizia-plug#21:
                 //   1. Write the new scale into the window's `ViziaState` (a
@@ -467,6 +559,7 @@ impl Model for Data {
             AppEvent::ApplyAllSuggestions => self.apply_suggestions(cx, 0b1111),
 
             AppEvent::AddOrFocusModule(mt) => {
+                self.set_graph(None);
                 if let Some(slot) = slot_containing(&self.params, *mt) {
                     // Module is already in the rack — focus that slot.
                     self.focused_slot.set(Some(slot));
@@ -487,6 +580,7 @@ impl Model for Data {
             }
 
             AppEvent::ClearFocus => {
+                self.set_graph(None);
                 self.focused_slot.set(None);
                 self.drag_source.set(None);
                 self.drop_target.set(None);
@@ -495,6 +589,7 @@ impl Model for Data {
             }
 
             AppEvent::LoadChain(idx) => {
+                self.set_graph(None);
                 if let Some(preset) = CHAIN_PRESETS.get(*idx) {
                     // Write all seven slots in one batch so the host sees a
                     // coherent state change. Bypasses are intentionally not
@@ -516,6 +611,7 @@ impl Model for Data {
             }
 
             AppEvent::SetSlotModule(slot, mt) => {
+                self.set_graph(None);
                 // Direct param write — bypasses the swap logic so a slot can
                 // become Empty (eject) or be filled from the library picker
                 // without disturbing other slots. The audio dispatcher's
@@ -533,6 +629,7 @@ impl Model for Data {
             }
 
             AppEvent::DragStarted(idx) => {
+                self.set_graph(None);
                 self.drag_source.set(Some(*idx));
                 self.drop_target.set(None);
             }
@@ -617,12 +714,45 @@ impl Model for Data {
 }
 
 impl Data {
+    /// Saves the meter switches and updates the widgets that follow them.
+    fn set_aids(&mut self, switches: u32) {
+        self.params.aids.store(switches, Ordering::Relaxed);
+        self.aids.set(switches);
+    }
+
+    /// A state load can bring other meter switches and another scale.
+    fn sync_view_switches(&mut self) {
+        let switches = self.params.aids.load(Ordering::Relaxed);
+        if self.aids.get() != switches {
+            self.aids.set(switches);
+            if metering::ears_only(switches) {
+                self.set_graph(None);
+            }
+        }
+        let scale = self.params.meter_scale.load(Ordering::Relaxed);
+        if self.meter_scale.get() != scale {
+            self.meter_scale.set(scale);
+        }
+    }
+
+    /// Opens, moves or closes the graph popover and points the audio taps at its module.
+    fn set_graph(&mut self, panel: Option<GraphPanel>) {
+        if self.graph.get() == panel {
+            return;
+        }
+        self.taps
+            .select(panel.map_or(TAP_NONE, |p| crate::module_type_index(p.module) as u8));
+        self.graph_rack = self.rack_bounds;
+        self.graph.set(panel);
+    }
+
     /// Focus a slot ONLY if it holds a real module. Empty slots silently
     /// stay unfocused — focusing one would collapse every real slot via
     /// the "any-other-focused → collapsed" render rule, leaving nothing
     /// to inspect.
     fn focus_if_real(&mut self, idx: usize) {
         if slot_module_type(&self.params, idx) != ModuleType::Empty {
+            self.set_graph(None);
             self.focused_slot.set(Some(idx));
             self.drag_source.set(None);
             self.drop_target.set(None);
@@ -952,6 +1082,14 @@ fn module_type_to_theme(mt: ModuleType) -> ModuleTheme {
     }
 }
 
+fn event_is_press(event: &mut Event) -> bool {
+    let mut pressed = false;
+    event.map(|window_event: &WindowEvent, _| {
+        pressed = matches!(window_event, WindowEvent::MouseDown(_));
+    });
+    pressed
+}
+
 fn module_type_name(mt: ModuleType) -> &'static str {
     match mt {
         ModuleType::Api5500EQ => "API 550A",
@@ -1225,10 +1363,11 @@ pub(crate) fn create(
     analysis_result: Arc<spectral::AnalysisResult>,
     gr_data: Arc<spectral::GainReductionData>,
     true_peak_data: Arc<spectral::TruePeakData>,
-    buttercomp2_gr_data: Arc<spectral::LevelMeterData>,
     transformer_sat_data: Arc<spectral::LevelMeterData>,
     punch_sat_data: Arc<spectral::LevelMeterData>,
     sheen_sat_data: Arc<spectral::LevelMeterData>,
+    taps: Arc<Taps>,
+    meters: Arc<Meters>,
 ) -> Option<Box<dyn Editor>> {
     let window = WindowSettings {
         saved: SavedSize {
@@ -1240,6 +1379,11 @@ pub(crate) fn create(
     };
     let window_for_data = window.clone();
     create_vizia_editor(editor_state, ViziaTheming::Custom, move |cx, gui_cx| {
+        // Runs each time the window opens: a popover left open last time is gone now, and so are
+        // old meter readings.
+        taps.select(TAP_NONE);
+        meters.clear();
+
         cx.add_stylesheet(COMPONENT_STYLES)
             .expect("Failed to add stylesheet");
 
@@ -1269,6 +1413,13 @@ pub(crate) fn create(
             cursor_y: Signal::new(0.0),
             dyneq_open: Signal::new(false),
             sheen_open: Signal::new(false),
+            graph: Signal::new(None),
+            taps: taps.clone(),
+            meters: meters.clone(),
+            aids: Signal::new(params.aids.load(Ordering::Relaxed)),
+            meter_scale: Signal::new(params.meter_scale.load(Ordering::Relaxed)),
+            rack_bounds: BoundingBox::default(),
+            graph_rack: BoundingBox::default(),
             dyneq_band_expand: Arc::new([
                 AtomicBool::new(false),
                 AtomicBool::new(false),
@@ -1279,7 +1430,6 @@ pub(crate) fn create(
             analysis_requested: analysis_requested.clone(),
             analysis_result: analysis_result.clone(),
             true_peak_data: true_peak_data.clone(),
-            buttercomp2_gr_data: buttercomp2_gr_data.clone(),
             transformer_sat_data: transformer_sat_data.clone(),
             punch_sat_data: punch_sat_data.clone(),
             sheen_sat_data: sheen_sat_data.clone(),
@@ -1299,6 +1449,16 @@ pub(crate) fn create(
             preset_save_name: Signal::new(String::new()),
         }
         .build(cx);
+
+        // Sees every press without consuming it, so knobs and drag-and-drop work as before.
+        cx.add_global_listener(|cx, event| {
+            let pressed = event_is_press(event);
+            if pressed {
+                let (x, y) = (cx.mouse().cursor_x, cx.mouse().cursor_y);
+                let scale = cx.scale_factor();
+                cx.emit(AppEvent::PointerPressed { x, y, scale });
+            }
+        });
 
         let initial_scale = window_for_data.zoom();
 
@@ -1426,7 +1586,7 @@ pub(crate) fn create(
             HStack::new(cx, |cx| {
                 build_library_sidebar(cx);
 
-                build_gain_strip(cx, "IN", |p| &p.global.input_gain);
+                build_gain_strip(cx, "IN", false, |p| &p.global.input_gain);
 
                 crate::pan_row::PanRack::new(cx, |cx| {
                     ScrollView::new(cx, |cx| {
@@ -1437,6 +1597,12 @@ pub(crate) fn create(
                         })
                         .class("lunchbox-slots")
                         .layout_type(LayoutType::Row)
+                        // The popover does not follow its card, so a scroll closes it.
+                        .on_geo_changed(|cx, geo| {
+                            if geo.intersects(GeoChanged::POSX_CHANGED | GeoChanged::POSY_CHANGED) {
+                                cx.emit(AppEvent::CloseGraph);
+                            }
+                        })
                         // As tall as the tallest card needs, and never shorter than the rack,
                         // so the ScrollView sees what a short window leaves below.
                         .height(Auto)
@@ -1450,9 +1616,13 @@ pub(crate) fn create(
                     .class("strip-scroll")
                     .height(Stretch(1.0))
                     .width(Stretch(1.0));
+                })
+                .on_geo_changed(|cx, _| {
+                    let bounds = cx.bounds();
+                    cx.emit(AppEvent::RackMoved(bounds));
                 });
 
-                build_gain_strip(cx, "OUT", |p| &p.global.gain);
+                build_gain_strip(cx, "OUT", true, |p| &p.global.gain);
 
                 // Preset browser panel (issue #21) — right-hand column,
                 // hidden by default. Toggled by the header's preset pill.
@@ -1488,7 +1658,47 @@ pub(crate) fn create(
             // ── Sheen back view ─────────────────────────────────────────────
             // Pinned master-end polish coat. Brass plate in the chassis
             // header opens this; mutually exclusive with the DynEQ back view.
-            build_sheen_back_view(cx);
+            build_sheen_back_view(cx, spectrum_sample_rate.clone());
+
+            {
+                // Sheen's graph sits on its back view, so the view being open selects its taps.
+                let sheen_open = cx.data::<Data>().sheen_open;
+                let taps = cx.data::<Data>().taps.clone();
+                Binding::new(cx, sheen_open, move |_| {
+                    if sheen_open.get() {
+                        taps.select(SHEEN_CODE as u8);
+                    } else {
+                        // Also runs when a closed view is closed again, with a graph open.
+                        taps.release(SHEEN_CODE as u8);
+                    }
+                });
+            }
+
+            {
+                let graph_signal = cx.data::<Data>().graph;
+                let taps = cx.data::<Data>().taps.clone();
+                let meters = cx.data::<Data>().meters.clone();
+                let sample_rate = spectrum_sample_rate.clone();
+                Binding::new(cx, graph_signal, move |cx| {
+                    let Some(panel) = graph_signal.get() else {
+                        return;
+                    };
+                    let params = cx.data::<Data>().params.clone();
+                    let feed = GraphFeed {
+                        params,
+                        taps: taps.clone(),
+                        meters: meters.clone(),
+                        sample_rate: sample_rate.clone(),
+                    };
+                    crate::graph_popover::build(
+                        cx,
+                        panel,
+                        module_type_name(panel.module),
+                        feed,
+                        |cx| cx.emit(AppEvent::CloseGraph),
+                    );
+                });
+            }
 
             // ── Floating drag ghost ─────────────────────────────────────────
             // While a drag is in flight, render a small pill next to the
@@ -1991,6 +2201,7 @@ fn create_master_section(cx: &mut Context) {
         .gap(Pixels(4.0))
         .top(Pixels(0.0))
         .bottom(Pixels(0.0));
+        build_view_switches(cx);
     })
     .class("master-controls")
     .width(Auto);
@@ -2001,26 +2212,103 @@ fn create_master_section(cx: &mut Context) {
 // ============================================================================
 
 /// Width of the fixed IN and OUT strips at the ends of the rack.
-const GAIN_STRIP_WIDTH_PX: f32 = 72.0;
+const GAIN_STRIP_WIDTH_PX: f32 = 104.0;
+/// Width of the fader and of the level meter beside it.
+const GAIN_FADER_WIDTH_PX: f32 = 50.0;
+const STRIP_METER_WIDTH_PX: f32 = 40.0;
+
+/// Shows a view only while the meters of module `code` are on.
+fn meter_aid(cx: &mut Context, code: usize, builder: impl FnOnce(&mut Context)) {
+    let aids = cx.data::<Data>().aids;
+    VStack::new(cx, builder)
+        .display(aids.map(move |switches| {
+            if metering::meters_shown(*switches, code) {
+                Display::Flex
+            } else {
+                Display::None
+            }
+        }))
+        .height(Auto)
+        .width(Stretch(1.0))
+        .gap(Pixels(4.0))
+        .top(Pixels(0.0))
+        .bottom(Pixels(0.0));
+}
+
+/// Hides a view while EARS ONLY is on.
+fn unless_ears_only(aids: Signal<u32>) -> impl Res<Display> {
+    aids.map(|switches| {
+        if metering::ears_only(*switches) {
+            Display::None
+        } else {
+            Display::Flex
+        }
+    })
+}
+
+/// EARS ONLY and the numbering of the IN and OUT meters.
+fn build_view_switches(cx: &mut Context) {
+    let aids = cx.data::<Data>().aids;
+    let meter_scale = cx.data::<Data>().meter_scale;
+    VStack::new(cx, |cx| {
+        Button::new(cx, |cx| Label::new(cx, "EARS ONLY"))
+            .on_press(|cx| cx.emit(AppEvent::ToggleEarsOnly))
+            .class("view-switch")
+            .toggle_class(
+                "view-switch-on",
+                aids.map(|switches| metering::ears_only(*switches)),
+            );
+        Button::new(cx, |cx| {
+            Label::new(
+                cx,
+                meter_scale.map(|code| MeterScale::from_code(*code).label()),
+            )
+        })
+        .on_press(|cx| cx.emit(AppEvent::CycleMeterScale))
+        .class("view-switch")
+        .display(unless_ears_only(aids));
+    })
+    .height(Auto)
+    .width(Pixels(80.0))
+    .gap(Pixels(4.0))
+    .top(Pixels(0.0))
+    .bottom(Pixels(0.0));
+}
 
 /// A fixed column at one end of the rack holding that end's gain trim. It sits outside the rack's
 /// scroll view, so both trims stay in reach however far the rack is scrolled.
-fn build_gain_strip<F>(cx: &mut Context, title: &'static str, param_map: F)
+fn build_gain_strip<F>(cx: &mut Context, title: &'static str, output: bool, param_map: F)
 where
     F: 'static + Clone + Copy + Send + Sync + Fn(&Arc<BusChannelStripParams>) -> &FloatParam,
 {
     VStack::new(cx, move |cx| {
         let params = cx.data::<Data>().params.clone();
+        let meters = cx.data::<Data>().meters.clone();
+        let aids = cx.data::<Data>().aids;
         Label::new(cx, title).class("gain-strip-title");
-        components::create_fader(
-            cx,
-            "GAIN",
-            crate::tooltips::NO_TOOLTIP,
-            crate::fader::FaderShape::Tall,
-            crate::fader::FaderCap::Red,
-            &params,
-            param_map,
-        );
+        HStack::new(cx, move |cx| {
+            VStack::new(cx, |cx| {
+                components::create_fader(
+                    cx,
+                    "GAIN",
+                    crate::tooltips::NO_TOOLTIP,
+                    crate::fader::FaderShape::Tall,
+                    crate::fader::FaderCap::Red,
+                    &params,
+                    param_map,
+                );
+            })
+            .width(Pixels(GAIN_FADER_WIDTH_PX))
+            .height(Auto);
+            StripMeter::new(cx, meters, output, params.meter_scale.clone())
+                .width(Pixels(STRIP_METER_WIDTH_PX))
+                .height(Pixels(240.0))
+                .display(unless_ears_only(aids));
+        })
+        .width(Stretch(1.0))
+        .height(Auto)
+        .alignment(Alignment::TopCenter)
+        .gap(Pixels(4.0));
     })
     .class("gain-strip")
     .width(Pixels(GAIN_STRIP_WIDTH_PX))
@@ -2147,7 +2435,26 @@ fn build_full_slot(cx: &mut Context, slot_idx: usize, mt: ModuleType, theme: Mod
         .width(Stretch(1.0))
         .gap(Pixels(6.0));
 
-        build_bypass_button_for_type(cx, mt);
+        HStack::new(cx, |cx| {
+            VStack::new(cx, |cx| build_bypass_button_for_type(cx, mt))
+                .width(Stretch(1.0))
+                .height(Auto);
+            // Dynamic EQ has neither: its meters and spectrum are on its back view.
+            if !matches!(mt, ModuleType::Empty | ModuleType::DynamicEQ) {
+                build_meters_button(cx, crate::module_type_index(mt));
+                build_graph_button(cx, slot_idx, mt, theme.accent_color());
+            }
+        })
+        .height(Auto)
+        .width(Stretch(1.0))
+        .gap(Pixels(4.0));
+        if !matches!(mt, ModuleType::Empty | ModuleType::DynamicEQ) {
+            let code = crate::module_type_index(mt);
+            let meters = cx.data::<Data>().meters.clone();
+            meter_aid(cx, code, move |cx| {
+                CardMeter::new(cx, meters, code);
+            });
+        }
         build_controls_for_type(cx, mt, slot_idx);
     })
     .alignment(Alignment::TopLeft)
@@ -2224,6 +2531,44 @@ fn build_full_slot(cx: &mut Context, slot_idx: usize, mt: ModuleType, theme: Mod
     .border_width(Pixels(3.0))
     .background_color(Color::rgb(42, 42, 42))
     .padding(Pixels(12.0));
+}
+
+/// Shows or hides this module's meters and curves.
+fn build_meters_button(cx: &mut Context, code: usize) {
+    let aids = cx.data::<Data>().aids;
+    Button::new(cx, |cx| Label::new(cx, "METERS"))
+        .on_press(move |cx| cx.emit(AppEvent::ToggleMeters(code)))
+        .class("graph-btn")
+        .toggle_class(
+            "view-switch-on",
+            aids.map(move |switches| metering::meters_shown(*switches, code)),
+        )
+        .display(unless_ears_only(aids));
+}
+
+/// Opens this module's graph popover beside the card.
+fn build_graph_button(cx: &mut Context, slot_idx: usize, mt: ModuleType, accent: Color) {
+    let zoom_level_signal = cx.data::<Data>().zoom_level;
+    let aids = cx.data::<Data>().aids;
+    Button::new(cx, |cx| Label::new(cx, "GRAPH"))
+        .on_press(move |cx| {
+            let card_width = BASE_SLOT_WIDTH_PX
+                * crate::window_sizing::scale_factor_for_zoom(zoom_level_signal.get()) as f32;
+            let button = cx.bounds();
+            let window = cx.with_current(Entity::root(), |cx| cx.bounds());
+            let panel = GraphPanel::beside(
+                slot_idx,
+                mt,
+                accent,
+                button,
+                window,
+                card_width,
+                cx.scale_factor(),
+            );
+            cx.emit(AppEvent::ToggleGraph(panel));
+        })
+        .class("graph-btn")
+        .display(unless_ears_only(aids));
 }
 
 /// Narrow collapsed tab — shows the 3-char module tag plus an expand button
@@ -2516,9 +2861,11 @@ fn build_api5500_controls(cx: &mut Context) {
     use crate::knob::KnobKind;
     VStack::new(cx, |cx| {
         // ── Inline spectrum strip (issue #22) ────────────────────────────────
-        Api5500ResponseStrip::new(cx, cx.data::<Data>().params.clone())
-            .height(Pixels(32.0))
-            .width(Stretch(1.0));
+        meter_aid(cx, crate::module_type_index(ModuleType::Api5500EQ), |cx| {
+            Api5500ResponseStrip::new(cx, cx.data::<Data>().params.clone())
+                .height(Pixels(32.0))
+                .width(Stretch(1.0));
+        });
 
         // ── Shelf bands: LF and HF side-by-side, FREQ + GAIN knobs each ──────
         HStack::new(cx, |cx| {
@@ -2643,18 +2990,6 @@ fn api5500_parametric_band(
 
 fn build_buttercomp2_controls(cx: &mut Context) {
     VStack::new(cx, |cx| {
-        // ── Inline gain-reduction meter (issue #22) — reflects whichever ────
-        // model is currently active (lib.rs publishes from the dispatch match).
-        LevelMeterBar::new(
-            cx,
-            cx.data::<Data>().buttercomp2_gr_data.clone(),
-            0.0,
-            24.0,
-            (220, 255, 140, 0),
-        )
-        .height(Pixels(14.0))
-        .width(Stretch(1.0));
-
         // Model selector — always visible above the reactive control surface.
         #[cfg(feature = "buttercomp2")]
         components::create_param_slider(
@@ -2965,9 +3300,11 @@ fn build_fet_controls(cx: &mut Context) {
 fn build_pultec_controls(cx: &mut Context) {
     VStack::new(cx, |cx| {
         // ── Inline spectrum strip (issue #22) ────────────────────────────────
-        PultecResponseStrip::new(cx, cx.data::<Data>().params.clone())
-            .height(Pixels(32.0))
-            .width(Stretch(1.0));
+        meter_aid(cx, crate::module_type_index(ModuleType::PultecEQ), |cx| {
+            PultecResponseStrip::new(cx, cx.data::<Data>().params.clone())
+                .height(Pixels(32.0))
+                .width(Stretch(1.0));
+        });
 
         // LOW FREQUENCY: boost freq/gain on top row, independent cut
         // freq/gain on bottom row. Independent cut freq enables the classic
@@ -4002,34 +4339,10 @@ impl View for Api5500ResponseStrip {
     }
 
     fn draw(&self, cx: &mut DrawContext, canvas: &Canvas) {
-        let p = &self.params.api5500;
-        let (lf_freq, lf_gain) = (p.lf_freq.value(), p.lf_gain.value());
-        let (lmf_freq, lmf_gain, lmf_q) = (p.lmf_freq.value(), p.lmf_gain.value(), p.lmf_q.value());
-        let (mf_freq, mf_gain, mf_q) = (p.mf_freq.value(), p.mf_gain.value(), p.mf_q.value());
-        let (hmf_freq, hmf_gain, hmf_q) = (p.hmf_freq.value(), p.hmf_gain.value(), p.hmf_q.value());
-        let (hf_freq, hf_gain) = (p.hf_freq.value(), p.hf_gain.value());
         draw_frequency_response_curve(
             cx,
             canvas,
-            |hz| {
-                Api5500::frequency_response_db(
-                    RESPONSE_STRIP_SAMPLE_RATE,
-                    lf_freq,
-                    lf_gain,
-                    lmf_freq,
-                    lmf_gain,
-                    lmf_q,
-                    mf_freq,
-                    mf_gain,
-                    mf_q,
-                    hmf_freq,
-                    hmf_gain,
-                    hmf_q,
-                    hf_freq,
-                    hf_gain,
-                    hz,
-                )
-            },
+            |hz| crate::eq_curve::api5500_db(&self.params, RESPONSE_STRIP_SAMPLE_RATE, hz),
             (220, 0, 200, 255),
             (60, 0, 200, 255),
         );
@@ -4053,86 +4366,12 @@ impl View for PultecResponseStrip {
     }
 
     fn draw(&self, cx: &mut DrawContext, canvas: &Canvas) {
-        let p = &self.params.pultec;
-        let lf_boost_freq = p.pultec_lf_boost_freq.value();
-        let lf_boost_db = p.pultec_lf_boost_gain.value();
-        let lf_boost_bandwidth = p.pultec_lf_boost_bandwidth.value();
-        let lf_cut_freq = p.pultec_lf_cut_freq.value();
-        let lf_cut_db = p.pultec_lf_cut_gain.value();
-        let lf_cut_bandwidth = p.pultec_lf_cut_bandwidth.value();
-        let hf_boost_freq = p.pultec_hf_boost_freq.value();
-        let hf_boost_db = p.pultec_hf_boost_gain.value();
-        let hf_boost_bandwidth = p.pultec_hf_boost_bandwidth.value();
-        let hf_cut_freq = p.pultec_hf_cut_freq.value();
-        let hf_cut_db = p.pultec_hf_cut_gain.value();
         draw_frequency_response_curve(
             cx,
             canvas,
-            |hz| {
-                PultecEQ::frequency_response_db(
-                    RESPONSE_STRIP_SAMPLE_RATE,
-                    lf_boost_freq,
-                    lf_boost_db,
-                    lf_boost_bandwidth,
-                    lf_cut_freq,
-                    lf_cut_db,
-                    lf_cut_bandwidth,
-                    hf_boost_freq,
-                    hf_boost_db,
-                    hf_boost_bandwidth,
-                    hf_cut_freq,
-                    hf_cut_db,
-                    hz,
-                )
-            },
+            |hz| crate::eq_curve::pultec_db(&self.params, RESPONSE_STRIP_SAMPLE_RATE, hz),
             (220, 255, 215, 0),
             (60, 255, 215, 0),
-        );
-    }
-}
-
-/// Sheen inline spectrum strip (BODY/PRESENCE/AIR only — WARMTH is the
-/// separate saturation meter). Brass accent matching the back-view theme.
-struct SheenResponseStrip {
-    params: Arc<BusChannelStripParams>,
-}
-
-impl SheenResponseStrip {
-    fn new(cx: &mut Context, params: Arc<BusChannelStripParams>) -> Handle<'_, Self> {
-        Self { params }.build(cx, |_cx| {})
-    }
-}
-
-impl View for SheenResponseStrip {
-    fn element(&self) -> Option<&'static str> {
-        Some("response-strip")
-    }
-
-    fn draw(&self, cx: &mut DrawContext, canvas: &Canvas) {
-        let p = &self.params.sheen;
-        let body_db = p.sheen_body_db.value();
-        let body_bypass = p.sheen_body_bypass.value();
-        let presence_db = p.sheen_presence_db.value();
-        let presence_bypass = p.sheen_presence_bypass.value();
-        let air_db = p.sheen_air_db.value();
-        let air_bypass = p.sheen_air_bypass.value();
-        draw_frequency_response_curve(
-            cx,
-            canvas,
-            |hz| {
-                SheenModule::frequency_response_db(
-                    RESPONSE_STRIP_SAMPLE_RATE,
-                    body_db,
-                    body_bypass,
-                    presence_db,
-                    presence_bypass,
-                    air_db,
-                    air_bypass,
-                    hz,
-                )
-            },
-            (220, 232, 200, 120),
-            (60, 200, 160, 74),
         );
     }
 }
@@ -4334,11 +4573,13 @@ macro_rules! dyneq_band_col {
             });
             {
                 let params = cx.data::<Data>().params.clone();
+                let aids = cx.data::<Data>().aids;
                 DynEqTriggerBar::new(cx, $gr_data.clone(), params, $band_idx)
                     .height(Pixels(3.0))
                     .width(Stretch(1.0))
                     .top(Pixels(2.0))
-                    .bottom(Pixels(0.0));
+                    .bottom(Pixels(0.0))
+                    .display(unless_ears_only(aids));
             }
 
             // Tier 2 — conditionally built when band is expanded.
@@ -4464,7 +4705,7 @@ fn build_dyneq_back_view(
     gr_data: Arc<spectral::GainReductionData>,
 ) {
     let dyneq_open_signal = cx.data::<Data>().dyneq_open;
-    build_back_view(cx, "dyneq-back-view", dyneq_open_signal, move |cx| {
+    build_back_view(cx, DYNEQ_VIEW, dyneq_open_signal, move |cx| {
         // Per-band analysis suggestion still waiting to be applied; set by the header's poll
         // timer, read by each band column's suggestion strip.
         #[cfg(feature = "dynamic_eq")]
@@ -4674,6 +4915,7 @@ fn build_dyneq_back_view(
         #[cfg(feature = "dynamic_eq")]
         let band_gr_data = gr_data.clone();
         let params = cx.data::<Data>().params.clone();
+        let aids = cx.data::<Data>().aids;
         SpectrumCanvas::new(
             cx,
             params,
@@ -4683,6 +4925,7 @@ fn build_dyneq_back_view(
             gr_data,
         )
         .class("dyneq-spectrum")
+        .display(unless_ears_only(aids))
         .height(Stretch(1.0))
         .min_height(Pixels(180.0))
         .width(Stretch(1.0))
@@ -4790,21 +5033,36 @@ fn build_dyneq_back_view(
     });
 }
 
-/// Shortest a back view lays out. In a window too short for that, it scrolls.
-const BACK_VIEW_MIN_HEIGHT_PX: f32 = 620.0;
+/// A back view's style class, and the shortest it lays out. In a window too short for that, it
+/// scrolls.
+struct BackView {
+    class: &'static str,
+    min_height: f32,
+}
 
-/// A full-screen view that covers the rack while `open`, styled by `class`.
+const DYNEQ_VIEW: BackView = BackView {
+    class: "dyneq-back-view",
+    min_height: 620.0,
+};
+
+/// Taller than the Dynamic EQ view: its graph and meters sit above the fader columns.
+const SHEEN_VIEW: BackView = BackView {
+    class: "sheen-back-view",
+    min_height: 690.0,
+};
+
+/// A full-screen view that covers the rack while `open`.
 fn build_back_view(
     cx: &mut Context,
-    class: &'static str,
+    view: BackView,
     open: Signal<bool>,
     content: impl FnOnce(&mut Context) + 'static,
 ) {
     ScrollView::new(cx, move |cx| {
         crate::pan_row::PanContent::new(cx, content)
-            .class(class)
+            .class(view.class)
             .height(Stretch(1.0))
-            .min_height(Pixels(BACK_VIEW_MIN_HEIGHT_PX))
+            .min_height(Pixels(view.min_height))
             .width(Stretch(1.0))
             .gap(Pixels(12.0))
             .padding(Pixels(16.0));
@@ -4823,9 +5081,9 @@ fn build_back_view(
 /// bypass + RESTORE FACTORY) sits above five vertical slider columns
 /// (BODY / PRESENCE / AIR / WARMTH / WIDTH), each with its own per-stage
 /// bypass. Brass theme throughout to match the front-panel plate.
-fn build_sheen_back_view(cx: &mut Context) {
+fn build_sheen_back_view(cx: &mut Context, sample_rate: Arc<spectral::LevelMeterData>) {
     let sheen_open_signal = cx.data::<Data>().sheen_open;
-    build_back_view(cx, "sheen-back-view", sheen_open_signal, |cx| {
+    build_back_view(cx, SHEEN_VIEW, sheen_open_signal, move |cx| {
         // ── Header row: back button + wordmark ─────────────────────────
         HStack::new(cx, |cx| {
             VStack::new(cx, |cx| {
@@ -4934,11 +5192,31 @@ fn build_sheen_back_view(cx: &mut Context) {
         .gap(Pixels(12.0))
         .alignment(Alignment::Center);
 
-        // ── Inline spectrum strip (issue #22) — BODY/PRESENCE/AIR only; ──
-        // WARMTH has its own saturation meter in its column below.
-        SheenResponseStrip::new(cx, cx.data::<Data>().params.clone())
-            .height(Pixels(32.0))
+        // ── Graph: the BODY/PRESENCE/AIR curve over the audio through ───
+        // Sheen. WARMTH has its own saturation meter in its column below.
+        meter_aid(cx, SHEEN_CODE, |cx| {
+            let data = cx.data::<Data>();
+            let (params, taps, meters) =
+                (data.params.clone(), data.taps.clone(), data.meters.clone());
+            let curve = EqCurve::sheen(&params);
+            SpectrumGraph::new(
+                cx,
+                taps,
+                sample_rate.clone(),
+                Color::rgb(200, 160, 74),
+                Some(curve),
+            )
+            .height(Pixels(170.0))
             .width(Stretch(1.0));
+            Label::new(
+                cx,
+                "colour: settings  \u{b7}  grey: audio  \u{b7}  lines 6 dB apart",
+            )
+            .class("graph-legend")
+            .height(Pixels(14.0))
+            .width(Stretch(1.0));
+            CardMeter::new(cx, meters, SHEEN_CODE);
+        });
 
         // ── Five slider columns ────────────────────────────────────────
         // Each column shares the same vertical layout: stage label →
@@ -5054,15 +5332,17 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
                     "sheen_warmth_bypass",
                 );
                 // Inline saturation meter (issue #22).
-                LevelMeterBar::new(
-                    cx,
-                    cx.data::<Data>().sheen_sat_data.clone(),
-                    0.0,
-                    0.5,
-                    (220, 232, 200, 120),
-                )
-                .height(Pixels(14.0))
-                .width(Stretch(1.0));
+                meter_aid(cx, SHEEN_CODE, |cx| {
+                    LevelMeterBar::new(
+                        cx,
+                        cx.data::<Data>().sheen_sat_data.clone(),
+                        0.0,
+                        0.5,
+                        (220, 232, 200, 120),
+                    )
+                    .height(Pixels(14.0))
+                    .width(Stretch(1.0));
+                });
             }
             "WIDTH" => {
                 components::create_fader(
@@ -5096,17 +5376,23 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
 fn build_transformer_controls(cx: &mut Context) {
     VStack::new(cx, |cx| {
         // ── Inline saturation meter (issue #22) ──────────────────────────────
-        components::module_section(cx, "SATURATION", |cx| {
-            LevelMeterBar::new(
-                cx,
-                cx.data::<Data>().transformer_sat_data.clone(),
-                0.0,
-                0.5,
-                (220, 200, 80, 60),
-            )
-            .height(Pixels(14.0))
-            .width(Stretch(1.0));
-        });
+        meter_aid(
+            cx,
+            crate::module_type_index(ModuleType::Transformer),
+            |cx| {
+                components::module_section(cx, "SATURATION", |cx| {
+                    LevelMeterBar::new(
+                        cx,
+                        cx.data::<Data>().transformer_sat_data.clone(),
+                        0.0,
+                        0.5,
+                        (220, 200, 80, 60),
+                    )
+                    .height(Pixels(14.0))
+                    .width(Stretch(1.0));
+                });
+            },
+        );
         // Model + compression on one row
         components::module_row(cx, |cx| {
             components::create_param_slider(
@@ -5199,25 +5485,27 @@ fn build_transformer_controls(cx: &mut Context) {
 fn build_punch_controls(cx: &mut Context) {
     #[cfg(feature = "punch")]
     VStack::new(cx, |cx| {
-        components::module_section(cx, "TRUE PEAK", |cx| {
-            let true_peak_data = cx.data::<Data>().true_peak_data.clone();
-            PunchTruePeakMeter::new(cx, true_peak_data)
-                .class("punch-true-peak-meter")
-                .height(Pixels(20.0))
+        meter_aid(cx, crate::module_type_index(ModuleType::Punch), |cx| {
+            components::module_section(cx, "TRUE PEAK", |cx| {
+                let true_peak_data = cx.data::<Data>().true_peak_data.clone();
+                PunchTruePeakMeter::new(cx, true_peak_data)
+                    .class("punch-true-peak-meter")
+                    .height(Pixels(20.0))
+                    .width(Stretch(1.0));
+            });
+            // ── Inline saturation meter (issue #22) — Punch's clip/transient ────
+            // activity proxy, reused per the DoD's Punch saturation-meter mapping.
+            components::module_section(cx, "SATURATION", |cx| {
+                LevelMeterBar::new(
+                    cx,
+                    cx.data::<Data>().punch_sat_data.clone(),
+                    0.0,
+                    1.0,
+                    (220, 0, 160, 255),
+                )
+                .height(Pixels(14.0))
                 .width(Stretch(1.0));
-        });
-        // ── Inline saturation meter (issue #22) — Punch's clip/transient ────
-        // activity proxy, reused per the DoD's Punch saturation-meter mapping.
-        components::module_section(cx, "SATURATION", |cx| {
-            LevelMeterBar::new(
-                cx,
-                cx.data::<Data>().punch_sat_data.clone(),
-                0.0,
-                1.0,
-                (220, 0, 160, 255),
-            )
-            .height(Pixels(14.0))
-            .width(Stretch(1.0));
+            });
         });
         components::module_section(cx, "CLIPPER", |cx| {
             components::module_row(cx, |cx| {

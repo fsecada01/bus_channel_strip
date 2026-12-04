@@ -27,7 +27,8 @@ nice-plug supports host resizing. Two things below it did not:
 - The size before zoom is saved with the plugin state (`ui-window-width`, `ui-window-height`).
 - The rack scrolls in both directions (`src/pan_row.rs`). The wheel scrolls up and down when the cards
   are taller than the rack and sideways otherwise.
-- The Dynamic EQ and Sheen views lay out at least 620 px tall, and scroll in a shorter window.
+- The Dynamic EQ view lays out at least 620 px tall and the Sheen view 690 px, and each scrolls in a
+  shorter window.
 
 ## Consequences
 

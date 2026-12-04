@@ -3,14 +3,28 @@
 use nice_plug::plugin::PluginState;
 use nice_plug::prelude::*;
 use std::sync::Arc;
+#[cfg(feature = "gui")]
+mod analyzer;
 #[cfg(test)]
 mod biquad_sanity_test;
 mod detune;
 #[cfg(feature = "diagnostics")]
 mod diagnostics;
+#[cfg(feature = "gui")]
+mod eq_curve;
+#[cfg(feature = "gui")]
+mod graph_popover;
 mod hysteresis;
+#[cfg(feature = "gui")]
+mod level_meter;
+#[cfg(any(feature = "gui", test))]
+mod metering;
 mod oversampler;
 mod params;
+#[cfg(feature = "gui")]
+mod preview;
+#[cfg(feature = "gui")]
+mod settings_graph;
 // CPU timing harness; every test in it is #[ignore]d (see the file header).
 #[cfg(test)]
 mod perf_baseline;
@@ -288,6 +302,15 @@ struct BusChannelStrip {
     analysis_requested: Arc<std::sync::atomic::AtomicBool>,
     /// audio → GUI: results of the last masking analysis.
     analysis_result: Arc<spectral::AnalysisResult>,
+    /// audio → GUI: signal before and after the module whose graph is open.
+    #[cfg(feature = "gui")]
+    taps: Arc<metering::Taps>,
+    /// audio → GUI: levels, reduction and stereo correlation.
+    #[cfg(feature = "gui")]
+    meters: Arc<metering::Meters>,
+    /// Integrators behind `meters`.
+    #[cfg(feature = "gui")]
+    meter_states: MeterStates,
     /// audio → GUI: per-band gain reduction for the DynEQ spectrum display.
     gr_data: Arc<spectral::GainReductionData>,
     /// audio → GUI: Punch's true-peak (ITU-R BS.1770-4) meter reading.
@@ -311,6 +334,34 @@ struct BusChannelStrip {
     /// Samples of global-bypass audio still inside the latency-compensating delays. They
     /// were never processed, so Auto Gain leaves them alone.
     bypass_tail: usize,
+}
+
+/// **Audio thread only.** What the meters carry between blocks.
+#[cfg(feature = "gui")]
+#[derive(Default)]
+struct MeterStates {
+    input: metering::MeterState,
+    output: metering::MeterState,
+    correlation: metering::CorrelationState,
+}
+
+/// What the open editor wants to be fed in this block.
+#[cfg(feature = "gui")]
+#[derive(Clone, Copy)]
+struct Watch {
+    /// Module code whose graph is open, or `TAP_NONE`.
+    tapped: usize,
+    /// The saved meter switches; `None` while no meter is on screen.
+    meters: Option<u32>,
+    rms_coefficient: f32,
+}
+
+#[cfg(feature = "gui")]
+impl Watch {
+    fn meters_of(self, code: usize) -> bool {
+        self.meters
+            .is_some_and(|switches| metering::meters_shown(switches, code))
+    }
 }
 
 // `BusChannelStripParams` now lives in `params/` (one file per DSP module,
@@ -349,6 +400,12 @@ impl Default for BusChannelStrip {
             temp_buffer_2: Vec::new(),
             spectrum_data: Arc::new(spectral::SpectrumData::new()),
             spectrum_sample_rate: Arc::new(spectral::LevelMeterData::new()),
+            #[cfg(feature = "gui")]
+            taps: Arc::new(metering::Taps::new()),
+            #[cfg(feature = "gui")]
+            meters: Arc::new(metering::Meters::new()),
+            #[cfg(feature = "gui")]
+            meter_states: MeterStates::default(),
             #[cfg(feature = "dynamic_eq")]
             fft_ring: Vec::new(),
             #[cfg(feature = "dynamic_eq")]
@@ -589,6 +646,103 @@ impl BusChannelStrip {
         #[cfg(feature = "sheen")]
         self.sheen.end_block();
         self.auto_gain_ramp.end_block();
+    }
+
+    /// What the editor is showing, read once per block. Nothing while it is closed.
+    #[cfg(feature = "gui")]
+    fn watch(&self) -> Watch {
+        let open = self.params.editor_state.is_open();
+        let switches = self.params.aids.load(std::sync::atomic::Ordering::Relaxed);
+        let sample_rate = spectral::display_sample_rate(f32::from_bits(
+            self.spectrum_sample_rate
+                .value
+                .load(std::sync::atomic::Ordering::Relaxed),
+        ));
+        Watch {
+            tapped: if open {
+                usize::from(self.taps.selected())
+            } else {
+                usize::from(metering::TAP_NONE)
+            },
+            meters: (open && !metering::ears_only(switches)).then_some(switches),
+            rms_coefficient: metering::rms_coefficient(sample_rate),
+        }
+    }
+
+    /// Feeds the IN or OUT meter.
+    #[cfg(feature = "gui")]
+    fn meter_end(&mut self, watch: Watch, output: bool, buffer: &Buffer) {
+        if watch.meters.is_none() {
+            return;
+        }
+        let (data, state) = if output {
+            (&self.meters.output, &mut self.meter_states.output)
+        } else {
+            (&self.meters.input, &mut self.meter_states.input)
+        };
+        data.publish(state, buffer.as_slice_immutable(), watch.rms_coefficient);
+    }
+
+    /// Taps and meters the signal about to enter module `code`.
+    /// No module runs under global bypass, so the graphs and the correlation reading are given
+    /// silence rather than left showing the last audio.
+    #[cfg(feature = "gui")]
+    fn watch_bypassed(&mut self, watch: Watch, samples: usize) {
+        if watch.tapped != usize::from(metering::TAP_NONE) {
+            self.taps.pre.push_silence(samples);
+            self.taps.post.push_silence(samples);
+        }
+        self.meter_states.correlation = Default::default();
+        self.meters.set_correlation(None);
+    }
+
+    #[cfg(feature = "gui")]
+    fn watch_pre(&self, watch: Watch, code: usize, buffer: &Buffer) {
+        if watch.tapped == code {
+            self.taps.pre.push(buffer.as_slice_immutable());
+        }
+        if watch.meters_of(code) {
+            self.meters.modules[code]
+                .pre
+                .publish_peak(buffer.as_slice_immutable());
+        }
+    }
+
+    /// Taps and meters what module `code` handed on.
+    #[cfg(feature = "gui")]
+    fn watch_post(&mut self, watch: Watch, code: usize, buffer: &Buffer) {
+        let channels = buffer.as_slice_immutable();
+        if watch.tapped == code {
+            self.taps.post.push(channels);
+        }
+        // The Haas correlation is also drawn in its graph, which METERS does not switch off.
+        let haas = code == module_type_index(ModuleType::Haas);
+        if haas && (watch.meters_of(code) || watch.tapped == code) {
+            if let [left, right, ..] = channels {
+                let correlation =
+                    self.meter_states
+                        .correlation
+                        .update(left, right, watch.rms_coefficient);
+                self.meters.set_correlation(correlation);
+            }
+        }
+        if !watch.meters_of(code) {
+            return;
+        }
+        let meter = &self.meters.modules[code];
+        meter.post.publish_peak(channels);
+        #[cfg(feature = "buttercomp2")]
+        if code == module_type_index(ModuleType::ButterComp2) {
+            meter.reduction_db.raise(f32::from_bits(
+                self.buttercomp2_gr_data
+                    .value
+                    .load(std::sync::atomic::Ordering::Relaxed),
+            ));
+        }
+        #[cfg(feature = "punch")]
+        if code == module_type_index(ModuleType::Punch) && self.punch_engaged() {
+            meter.reduction_db.raise(self.punch.block_clip_db());
+        }
     }
 
     /// Snapshot of the seven slot params, in slot order.
@@ -1118,10 +1272,11 @@ impl Plugin for BusChannelStrip {
             self.analysis_result.clone(),
             self.gr_data.clone(),
             self.true_peak_data.clone(),
-            self.buttercomp2_gr_data.clone(),
             self.transformer_sat_data.clone(),
             self.punch_sat_data.clone(),
             self.sheen_sat_data.clone(),
+            self.taps.clone(),
+            self.meters.clone(),
         )
     }
 
@@ -1318,9 +1473,19 @@ impl Plugin for BusChannelStrip {
             _context.set_latency_samples(latency);
         });
 
+        #[cfg(feature = "gui")]
+        let watch = self.watch();
+
         // Global bypass — pass audio through untouched (bar the latency the
         // host has already been told about).
         if self.params.global.global_bypass.value() {
+            // The meters show what passes through.
+            #[cfg(feature = "gui")]
+            {
+                self.meter_end(watch, false, buffer);
+                self.meter_end(watch, true, buffer);
+                self.watch_bypassed(watch, buffer.samples());
+            }
             #[cfg(feature = "pultec")]
             self.pultec.process_bypassed(buffer);
             #[cfg(feature = "punch")]
@@ -1343,6 +1508,9 @@ impl Plugin for BusChannelStrip {
                 *sample *= gain;
             }
         }
+
+        #[cfg(feature = "gui")]
+        self.meter_end(watch, false, buffer);
 
         // Auto-gain: RMS into the modules. The trim is left out of the measurement and
         // undone separately below, so the stored correction cannot go stale when it moves.
@@ -1373,7 +1541,11 @@ impl Plugin for BusChannelStrip {
                 continue;
             }
             seen[idx] = true;
+            #[cfg(feature = "gui")]
+            self.watch_pre(watch, idx, buffer);
             self.dispatch_module(mt, buffer, aux);
+            #[cfg(feature = "gui")]
+            self.watch_post(watch, idx, buffer);
             #[cfg(feature = "diagnostics")]
             self.spectrum_data
                 .probe
@@ -1435,7 +1607,11 @@ impl Plugin for BusChannelStrip {
                 self.params.sheen.sheen_width.value(),
                 self.params.sheen.sheen_width_bypass.value(),
             );
+            #[cfg(feature = "gui")]
+            self.watch_pre(watch, metering::SHEEN_CODE, buffer);
             self.sheen.process(buffer);
+            #[cfg(feature = "gui")]
+            self.watch_post(watch, metering::SHEEN_CODE, buffer);
             {
                 use std::sync::atomic::Ordering;
                 let level = self.sheen.get_warmth_saturation_level();
@@ -1471,6 +1647,9 @@ impl Plugin for BusChannelStrip {
                 *sample *= gain;
             }
         }
+
+        #[cfg(feature = "gui")]
+        self.meter_end(watch, true, buffer);
 
         #[cfg(feature = "diagnostics")]
         self.spectrum_data

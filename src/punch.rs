@@ -325,7 +325,7 @@ fn soft_clip_cubic(input: f32, threshold: f32, softness: f32) -> f32 {
 
 /// Apply clipping based on mode
 #[inline]
-fn apply_clipping(input: f32, threshold: f32, softness: f32, mode: ClipMode) -> f32 {
+pub(crate) fn apply_clipping(input: f32, threshold: f32, softness: f32, mode: ClipMode) -> f32 {
     match mode {
         ClipMode::Hard => {
             if softness > 0.01 {
@@ -457,6 +457,8 @@ pub struct PunchModule {
 
     // Metering (for GUI)
     current_gain_reduction: f32,
+    /// Worst clipped fraction of the last block.
+    block_clip: f32,
     current_transient_activity: f32,
     true_peak_l: TruePeakDetector,
     true_peak_r: TruePeakDetector,
@@ -514,6 +516,7 @@ impl PunchModule {
 
             // Metering
             current_gain_reduction: 0.0,
+            block_clip: 0.0,
             current_transient_activity: 0.0,
             true_peak_l: TruePeakDetector::new(sample_rate, Self::MAX_BLOCK_SIZE),
             true_peak_r: TruePeakDetector::new(sample_rate, Self::MAX_BLOCK_SIZE),
@@ -719,10 +722,18 @@ impl PunchModule {
             }
         }
 
+        self.block_clip = max_gr;
+
         // Update metering (smoothed)
         self.current_gain_reduction = self.current_gain_reduction * 0.9 + max_gr * 0.1;
         self.current_transient_activity =
             self.current_transient_activity * 0.9 + max_transient * 0.1;
+    }
+
+    /// Deepest clipping in the last processed block, dB. 0 = nothing clipped.
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
+    pub fn block_clip_db(&self) -> f32 {
+        -20.0 * (1.0 - self.block_clip.clamp(0.0, 0.999)).log10()
     }
 
     /// Delay `buffer` by [`PUNCH_LATENCY_SAMPLES`] without processing it, keeping the latency
@@ -746,6 +757,7 @@ impl PunchModule {
             align.reset();
         }
         self.current_gain_reduction = 0.0;
+        self.block_clip = 0.0;
         self.current_transient_activity = 0.0;
         self.true_peak_l.reset();
         self.true_peak_r.reset();
