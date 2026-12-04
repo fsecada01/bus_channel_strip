@@ -1,0 +1,21 @@
+# A copy of vizia's `vizia_baseview` crate at rev bbf98e643333d2533983f5866296036c34284018 (MIT, see
+# LICENSE), changed in two places in `application.rs`:
+# - it honours `WindowEvent::SetSize`, so the plugin window can be resized without changing the zoom
+#   (upstream only resizes on `SetUserScale`);
+# - it makes the GL context current while it rebuilds the drawing surfaces.
+[package]
+name = "vizia_baseview"
+version = "0.4.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+vizia_core = { git = "https://github.com/vizia/vizia", rev = "bbf98e643333d2533983f5866296036c34284018" }
+vizia_input = { git = "https://github.com/vizia/vizia", rev = "bbf98e643333d2533983f5866296036c34284018" }
+vizia_id = { git = "https://github.com/vizia/vizia", rev = "bbf98e643333d2533983f5866296036c34284018" }
+
+baseview = { git = "https://github.com/vizia/baseview.git", rev = "70e4e05ba1de837970b5b5457a99893aae0b6cfa", features = ["opengl"] }
+raw-window-handle = "0.5"
+gl-rs = { package = "gl", version = "0.14" }
+skia-safe = { version = "0.97", features = ["gl", "textlayout", "svg"] }

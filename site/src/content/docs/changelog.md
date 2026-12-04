@@ -9,8 +9,10 @@ For full release notes, binaries, and platform-specific archives, see the [GitHu
 
 ## Unreleased
 
+- **Resizable window.** Drag the grip in the bottom right corner, or let the host resize the window. The size is saved with the session and is separate from the zoom level.
+- **Rack scrolling.** The rack scrolls up and down as well as sideways, so every control can be reached in a short or zoomed-in window. The mouse wheel over empty card space scrolls; over a knob or fader it still adjusts it. The compressor model, transformer model, clip mode, oversampling and Haas mode selectors no longer change with the wheel, and neither do the buttons on the module cards or in the Dynamic EQ and Sheen views. Those two views scroll when the window is too short for them.
 - **Input gain.** A new `input_gain` trim (-30 to +30 dB, default 0) ahead of the first module. Auto Gain still matches the output to the level before the trim. Existing sessions and presets load it at 0 dB. With Auto Gain on, a trim beyond about 18 dB is only partly compensated.
-- **`IN` and `OUT` strips.** Fixed gain strips at the two ends of the rack. The `MASTER` fader has left the header and is now the `OUT` strip; its parameter is unchanged.
+- **`IN` and `OUT` strips.** Fixed gain faders at the two ends of the rack. The `MASTER` fader has left the header and is now the `OUT` strip; its parameter is unchanged.
 - **Compressor knobs.** `MIX` now works on the VCA, Optical and FET models and `SC HP` on Optical; before, they did nothing. `MIX` is the same setting as Classic's Dry/Wet, so a session or preset with Dry/Wet below full now blends on the other models too, even if their cards were never touched. Classic `SC HP` still has no effect.
 - **Punch Soft mode.** Removed a step in level at the knee, about +1.2 dB at the default setting. Peaks near the threshold now come out very slightly lower (-0.3 dB at the threshold).
 - **Compressor reset.** Resetting the plugin also clears the sidechain filters of the VCA, Optical and FET models.

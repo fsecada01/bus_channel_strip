@@ -30,7 +30,7 @@ pub enum FaderShape {
     Tall,
     Short,
     Wide,
-    /// Part of the rendered control kit; unused since the master fader became the OUT knob.
+    /// Part of the rendered control kit; no control uses it at present.
     #[allow(dead_code)]
     WideShort,
 }
@@ -73,8 +73,7 @@ impl FaderShape {
 pub enum FaderCap {
     Black,
     Ivory,
-    /// Part of the rendered control kit; unused since the master fader became the OUT knob.
-    #[allow(dead_code)]
+    /// The IN and OUT gain faders.
     Red,
 }
 
@@ -276,7 +275,10 @@ impl View for ParamFader {
                     self.set_from_drag(cx, *x, *y);
                 }
             }
-            WindowEvent::MouseScroll(_x, scroll_y) => {
+            // A sideways scroll, or any during a rack pan, is left unconsumed for the rack.
+            WindowEvent::MouseScroll(_x, scroll_y)
+                if crate::pan_row::control_takes_wheel(cx, *scroll_y) =>
+            {
                 self.scrolled_lines += scroll_y;
                 if self.scrolled_lines.abs() >= 1.0 {
                     let finer = cx.modifiers().shift();

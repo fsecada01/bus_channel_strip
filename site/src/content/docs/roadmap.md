@@ -9,7 +9,7 @@ Every item below is implemented and shipped in the [v2.0.0-beta.1 pre-release](h
 Where the delivered version differs from the plan below:
 
 - **Oversampling is adaptive, not a flat 4×.** The saturation stages run at 4× below 88 kHz and 2× from 88.2 kHz up (see [ADR-0017](https://github.com/fsecada01/bus_channel_strip/blob/main/docs/adr/0017-cpu-policy-adaptive-oversampling-gated-metering.md)).
-- **Resizing is in discrete zoom levels** (75%, 100%, 125%, 150%, 200% of the 1300×860 base window), not free drag-resize, because the GUI framework does not support host-driven drag-resize yet.
+- **The beta resizes in discrete zoom levels only** (75%, 100%, 125%, 150%, 200% of the 1300×860 base window). Free resizing came after it ([ADR-0019](https://github.com/fsecada01/bus_channel_strip/blob/main/docs/adr/0019-resizable-window.md)), with no locked aspect.
 - **Linear Phase Pultec latency is 512 samples** at any sample rate.
 - **Still open before 2.0.0:** code signing, listening tests with outside listeners, and checks of the Daylight theme, 150%/200% zoom and long sessions.
 :::

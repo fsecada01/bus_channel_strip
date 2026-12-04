@@ -98,9 +98,15 @@ mod editor;
 #[cfg(feature = "gui")]
 mod fader;
 #[cfg(feature = "gui")]
+mod host_resize;
+#[cfg(feature = "gui")]
 mod icons;
 #[cfg(feature = "gui")]
 mod knob;
+#[cfg(feature = "gui")]
+mod pan_row;
+#[cfg(feature = "gui")]
+mod resize_grip;
 #[cfg(feature = "gui")]
 mod styles;
 #[cfg(feature = "gui")]
