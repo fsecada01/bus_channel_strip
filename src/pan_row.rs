@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2025-2026 Francis Secada
-//! Mouse wheel handling for the rack. When the cards are taller than the rack the wheel scrolls up
+//! Mouse wheel handling for the rack and the back views. When the cards are taller than the rack the wheel scrolls up
 //! and down (`ScrollView` does that, and sideways with Shift). When they are not, it pans sideways.
 //!
 //! Knobs and faders consume a vertical wheel turn to adjust their value, and let a sideways scroll
 //! by. Once a scroll reaches the rack they let every wheel event by until the pointer moves (see
 //! [`control_takes_wheel`]): the cards slide under a still pointer, and a knob arriving there must
-//! not be turned by the same gesture. Buttons and sliders in the rack take no wheel events at all.
+//! not be turned by the same gesture. Buttons and sliders in the rack and the back views take no
+//! wheel events at all.
 
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -60,18 +61,19 @@ fn holds(last: Pan, now: Instant, (x, y): (f32, f32)) -> bool {
     })
 }
 
-/// The row of cards inside the rack's `ScrollView`. Notes that a wheel scroll has begun.
-pub(crate) struct PanRow;
+/// The content of a `ScrollView`: the rack's cards, or a back view. Notes that a wheel scroll has
+/// begun.
+pub(crate) struct PanContent;
 
-impl PanRow {
+impl PanContent {
     pub(crate) fn new(cx: &mut Context, content: impl FnOnce(&mut Context)) -> Handle<'_, Self> {
-        Self.build(cx, content).layout_type(LayoutType::Row)
+        Self.build(cx, content)
     }
 }
 
-impl View for PanRow {
+impl View for PanContent {
     fn element(&self) -> Option<&'static str> {
-        Some("pan-row")
+        Some("pan-content")
     }
 
     fn event(&mut self, cx: &mut EventContext, event: &mut Event) {

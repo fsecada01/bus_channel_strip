@@ -249,6 +249,11 @@ impl ApplicationRunner {
         self.cx.set_window_size(Entity::root(), new_physical_w, new_physical_h);
 
         if new_physical_w > 0.0 && new_physical_h > 0.0 {
+            // Added for Bus Channel Strip: the surfaces belong to this window's GL context, which
+            // is not current here, and this now runs on every resize step.
+            let context = window.gl_context().expect("Window was created without OpenGL support");
+            unsafe { context.make_current() };
+
             let fb_info = {
                 let mut fboid: GLint = 0;
                 unsafe { gl::GetIntegerv(gl::FRAMEBUFFER_BINDING, &mut fboid) };
@@ -273,6 +278,8 @@ impl ApplicationRunner {
                     new_physical_h.max(1.0) as i32,
                 ))
                 .unwrap();
+
+            unsafe { context.make_not_current() };
         }
 
         self.cx.needs_refresh(Entity::root());
@@ -327,6 +334,8 @@ impl ApplicationRunner {
 
         // We need to resize the window to make sure that the new size is applied. This is a workaround
         // for the fact that baseview does not resize the window when the scale factor changes.
+        // Note for Bus Channel Strip: the size used here leaves out the user scale. The plugin
+        // editor applies the scale again after its first layout (`src/editor.rs`, `on_geo_changed`).
         if !self.is_initialized {
             // Resizing the window doesn't apply unless the size has actually changed.
             // So we resize the window slightly larger and then back again to force a resize event.

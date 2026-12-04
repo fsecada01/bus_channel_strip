@@ -378,6 +378,19 @@ pub fn create_toggle_button<'c, 'p, P, F>(
 // handling is disabled: it would toggle them as a scroll or pan passed over, and keep the wheel
 // from the rack.
 
+/// A `ParamButton` that leaves the wheel to the scroll around it. Left alone, a button takes a
+/// wheel turn as a press, so scrolling past one would switch its parameter.
+pub(crate) fn wheel_free_button<'c, 'p, P>(
+    cx: &'c mut Context,
+    param: &'p P,
+) -> Handle<'c, ParamButton>
+where
+    'p: 'c,
+    P: Param + 'static,
+{
+    ParamButton::new(cx, param).disable_scroll_wheel()
+}
+
 /// Hardware-LED-style bypass button. Visual convention is inverted from the
 /// underlying BoolParam: when the module is ACTIVE (bypass=false) the button
 /// is lit green; when BYPASSED (bypass=true, i.e. ParamButton :checked) it
@@ -393,8 +406,7 @@ pub fn create_active_led_button<'c, 'p, F>(
     F: 'static + Clone + Copy + Fn(&Arc<BusChannelStripParams>) -> &BoolParam,
 {
     attach_tooltip(
-        ParamButton::new(cx, param_map(params))
-            .disable_scroll_wheel()
+        wheel_free_button(cx, param_map(params))
             .with_label("ACTIVE")
             .class("active-led-button")
             .height(Pixels(28.0))
@@ -417,8 +429,7 @@ pub fn create_on_button<'c, 'p, F>(
     F: 'static + Clone + Copy + Fn(&Arc<BusChannelStripParams>) -> &BoolParam,
 {
     attach_tooltip(
-        ParamButton::new(cx, param_map(params))
-            .disable_scroll_wheel()
+        wheel_free_button(cx, param_map(params))
             .with_label("ON")
             .class("on-button")
             .height(Pixels(28.0))
@@ -440,8 +451,7 @@ pub fn create_solo_button<'c, 'p, F>(
     F: 'static + Clone + Copy + Fn(&Arc<BusChannelStripParams>) -> &BoolParam,
 {
     attach_tooltip(
-        ParamButton::new(cx, param_map(params))
-            .disable_scroll_wheel()
+        wheel_free_button(cx, param_map(params))
             .with_label("SOLO")
             .class("solo-button")
             .height(Pixels(28.0))
@@ -468,8 +478,7 @@ pub fn create_dyneq_bool_button<'c, 'p, F>(
     attach_tooltip(
         VStack::new(cx, |cx| {
             Element::new(cx).height(Pixels(13.0)).width(Stretch(1.0));
-            ParamButton::new(cx, param_map(params))
-                .disable_scroll_wheel()
+            wheel_free_button(cx, param_map(params))
                 .with_label(label)
                 .class("compact-toggle-button")
                 .height(Pixels(16.0))
@@ -496,8 +505,7 @@ pub fn create_expand_button<'c, 'p, F>(
     F: 'static + Clone + Copy + Fn(&Arc<BusChannelStripParams>) -> &BoolParam,
 {
     ZStack::new(cx, |cx| {
-        ParamButton::new(cx, param_map(params))
-            .disable_scroll_wheel()
+        wheel_free_button(cx, param_map(params))
             .with_label("")
             .width(Stretch(1.0))
             .height(Stretch(1.0));

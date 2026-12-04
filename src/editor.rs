@@ -17,7 +17,7 @@ use vizia_plug::{create_vizia_editor, ViziaState, ViziaTheming};
 
 use crate::api5500::Api5500;
 use crate::components::{self, ModuleTheme};
-use crate::host_resize::ZoomReply;
+use crate::host_resize::{HostResizable, SavedSize, WindowSettings};
 use crate::icons::{Icon, IconKind};
 use crate::presets::{self, Preset};
 use crate::pultec::PultecEQ;
@@ -180,10 +180,10 @@ pub struct Data {
     /// Applied via toggle_class to the chassis root for live CSS rescaling, and also
     /// drives a real host window resize (see `AppEvent::SetZoom`).
     pub zoom_level: Signal<u8>,
-    /// The persisted GUI size/scale state (issue #20). `SetZoom` writes the chosen
-    /// zoom's scale factor here so it survives a session save/reload and sizes the
-    /// real host window correctly the next time the editor is opened.
-    pub editor_state: Arc<ViziaState>,
+    /// The window's saved size and zoom (issue #20). `SetZoom` writes the chosen zoom's scale
+    /// factor here so it survives a session save/reload and sizes the real host window correctly
+    /// the next time the editor is opened.
+    pub(crate) window: WindowSettings,
     /// `true` while the "Daylight" theme is active (issue #24), seeded from
     /// the persisted `BusChannelStripParams::theme_daylight` at editor spawn.
     /// Applied via toggle_class to the chassis root, mirroring `zoom_level`.
@@ -193,11 +193,9 @@ pub struct Data {
     /// per-module hide flag. Set only via keyboard `1..7`; click-to-focus
     /// was removed when the slot body became the drag source.
     pub focused_slot: Signal<Option<usize>>,
-    /// Takes the host's answer to a zoom request, so it is not saved as the window size.
-    pub(crate) zoom_reply: Arc<ZoomReply>,
     /// Host callback surface. `AppEvent::SetZoom` uses this to ask the host
     /// to actually resize the plugin window once the new size has been
-    /// written into `editor_state` (see `GuiContext::request_resize`).
+    /// written into `window` (see `GuiContext::request_resize`).
     /// Also used by `AppEvent::LoadPreset` (`set_state`) to apply a full
     /// preset (issue #21).
     pub gui_context: Arc<dyn GuiContext>,
@@ -349,6 +347,11 @@ impl Model for Data {
             // `params` itself is a plain `Arc`, not a tracked Signal.
             if matches!(e, RawParamEvent::ParametersChanged) {
                 self.params_gen.update(|g| *g = g.wrapping_add(1));
+                // A state load can bring another zoom: keep the buttons and CSS with it.
+                let level = crate::window_sizing::zoom_level_for_scale_factor(self.window.zoom());
+                if self.zoom_level.get() != level {
+                    self.zoom_level.set(level);
+                }
             }
         });
 
@@ -414,28 +417,27 @@ impl Model for Data {
             AppEvent::SetZoom(level) => {
                 // Real, live host-window resize (issue #20). Three steps,
                 // per vizia#701 + vizia-plug#21:
-                //   1. Write the new scale into `editor_state` (a
+                //   1. Write the new scale into the window's `ViziaState` (a
                 //      `#[persist]` field) — `Editor::size()` reads this via
                 //      `scaled_logical_size()`, and it survives session
                 //      save/reload so the window reopens at the right size.
-                //   2. Emit `WindowEvent::SetUserScale` so the embedded
-                //      vizia_baseview window reflows its own layout at the
-                //      new scale right now, in this session.
-                //   3. Call `GuiContext::request_resize()` so the host
+                //   2. Call `GuiContext::request_resize()` so the host
                 //      actually resizes the plugin's parent window to match
                 //      (CLAP host-gui extension / VST3 `IPlugFrame::resizeView`,
                 //      both real implementations in nice-plug). A size the host sets
                 //      while being asked fits the window but is not saved.
+                //   3. Have `ResizeGrip` give the embedded vizia_baseview window
+                //      the new scale, so it reflows right now, in this session.
                 let clamped = crate::window_sizing::clamp_zoom_level(*level);
                 self.zoom_level.set(clamped);
                 let factor = crate::window_sizing::scale_factor_for_zoom(clamped);
-                self.editor_state.set_user_scale_factor(factor);
-                cx.emit(WindowEvent::SetUserScale(factor));
+                self.window.state.set_user_scale_factor(factor);
                 let gui_context = &self.gui_context;
-                self.zoom_reply.ask(|| {
+                self.window.zoom_reply.ask(|| {
                     gui_context.request_resize();
                 });
-                // Has `ResizeGrip` fit the window to the answer, or undo an earlier fit.
+                // Step 3. `ResizeGrip` also fits the size to the host's answer, or undoes an
+                // earlier fit.
                 cx.emit_custom(
                     Event::new(RawParamEvent::ParametersChanged).propagate(Propagation::Subtree),
                 );
@@ -1003,50 +1005,43 @@ fn build_hide_button_for_type(cx: &mut Context, mt: ModuleType) {
     match mt {
         ModuleType::Api5500EQ => {
             let params = cx.data::<Data>().params.clone();
-            ParamButton::new(cx, &params.routing.hide_api5500)
-                .disable_scroll_wheel()
+            components::wheel_free_button(cx, &params.routing.hide_api5500)
                 .with_label("\u{00d7}")
                 .class("hide-btn");
         }
         ModuleType::ButterComp2 => {
             let params = cx.data::<Data>().params.clone();
-            ParamButton::new(cx, &params.routing.hide_buttercomp2)
-                .disable_scroll_wheel()
+            components::wheel_free_button(cx, &params.routing.hide_buttercomp2)
                 .with_label("\u{00d7}")
                 .class("hide-btn");
         }
         ModuleType::PultecEQ => {
             let params = cx.data::<Data>().params.clone();
-            ParamButton::new(cx, &params.routing.hide_pultec)
-                .disable_scroll_wheel()
+            components::wheel_free_button(cx, &params.routing.hide_pultec)
                 .with_label("\u{00d7}")
                 .class("hide-btn");
         }
         ModuleType::DynamicEQ => {
             let params = cx.data::<Data>().params.clone();
-            ParamButton::new(cx, &params.routing.hide_dynamic_eq)
-                .disable_scroll_wheel()
+            components::wheel_free_button(cx, &params.routing.hide_dynamic_eq)
                 .with_label("\u{00d7}")
                 .class("hide-btn");
         }
         ModuleType::Transformer => {
             let params = cx.data::<Data>().params.clone();
-            ParamButton::new(cx, &params.routing.hide_transformer)
-                .disable_scroll_wheel()
+            components::wheel_free_button(cx, &params.routing.hide_transformer)
                 .with_label("\u{00d7}")
                 .class("hide-btn");
         }
         ModuleType::Punch => {
             let params = cx.data::<Data>().params.clone();
-            ParamButton::new(cx, &params.routing.hide_punch)
-                .disable_scroll_wheel()
+            components::wheel_free_button(cx, &params.routing.hide_punch)
                 .with_label("\u{00d7}")
                 .class("hide-btn");
         }
         ModuleType::Haas => {
             let params = cx.data::<Data>().params.clone();
-            ParamButton::new(cx, &params.routing.hide_haas)
-                .disable_scroll_wheel()
+            components::wheel_free_button(cx, &params.routing.hide_haas)
                 .with_label("\u{00d7}")
                 .class("hide-btn");
         }
@@ -1235,11 +1230,15 @@ pub(crate) fn create(
     punch_sat_data: Arc<spectral::LevelMeterData>,
     sheen_sat_data: Arc<spectral::LevelMeterData>,
 ) -> Option<Box<dyn Editor>> {
-    let editor_state_for_data = editor_state.clone();
-    let state = editor_state.clone();
-    let (width, height) = (params.window_width.clone(), params.window_height.clone());
-    let zoom_reply = Arc::new(ZoomReply::default());
-    let zoom_reply_for_data = zoom_reply.clone();
+    let window = WindowSettings {
+        saved: SavedSize {
+            width: params.window_width.clone(),
+            height: params.window_height.clone(),
+        },
+        state: editor_state.clone(),
+        zoom_reply: Arc::default(),
+    };
+    let window_for_data = window.clone();
     create_vizia_editor(editor_state, ViziaTheming::Custom, move |cx, gui_cx| {
         cx.add_stylesheet(COMPONENT_STYLES)
             .expect("Failed to add stylesheet");
@@ -1258,9 +1257,8 @@ pub(crate) fn create(
         // Restore the zoom buttons' selected state from the persisted scale
         // factor (issue #20) so it matches the real window size this editor
         // was just spawned at, instead of always starting at 100%.
-        let initial_zoom = crate::window_sizing::zoom_level_for_scale_factor(
-            editor_state_for_data.user_scale_factor(),
-        );
+        let initial_zoom =
+            crate::window_sizing::zoom_level_for_scale_factor(window_for_data.zoom());
 
         Data {
             params: params.clone(),
@@ -1286,10 +1284,9 @@ pub(crate) fn create(
             punch_sat_data: punch_sat_data.clone(),
             sheen_sat_data: sheen_sat_data.clone(),
             zoom_level: Signal::new(initial_zoom),
-            editor_state: editor_state_for_data.clone(),
+            window: window_for_data.clone(),
             daylight_theme: Signal::new(params.theme_daylight.load(Ordering::Relaxed)),
             focused_slot: Signal::new(None),
-            zoom_reply: zoom_reply_for_data.clone(),
             gui_context: gui_cx,
             factory_presets: Arc::new(presets::factory_presets()),
             user_presets: Signal::new({
@@ -1303,7 +1300,7 @@ pub(crate) fn create(
         }
         .build(cx);
 
-        let initial_scale = editor_state_for_data.user_scale_factor();
+        let initial_scale = window_for_data.zoom();
 
         // Heal duplicate module_order_* assignments left over from sessions
         // saved under an older schema (fewer slots). When slot N defaults to
@@ -1433,12 +1430,13 @@ pub(crate) fn create(
 
                 crate::pan_row::PanRack::new(cx, |cx| {
                     ScrollView::new(cx, |cx| {
-                        crate::pan_row::PanRow::new(cx, |cx| {
+                        crate::pan_row::PanContent::new(cx, |cx| {
                             for slot_idx in 0..7_usize {
                                 create_dynamic_module_slot(cx, slot_idx);
                             }
                         })
                         .class("lunchbox-slots")
+                        .layout_type(LayoutType::Row)
                         // As tall as the tallest card needs, and never shorter than the rack,
                         // so the ScrollView sees what a short window leaves below.
                         .height(Auto)
@@ -1519,10 +1517,8 @@ pub(crate) fn create(
 
             crate::resize_grip::ResizeGrip::place(
                 cx,
-                params.window_width.clone(),
-                params.window_height.clone(),
+                cx.data::<Data>().window.clone(),
                 cx.data::<Data>().gui_context.clone(),
-                cx.data::<Data>().zoom_reply.clone(),
             );
         })
         .class("lunchbox-chassis")
@@ -1573,15 +1569,7 @@ pub(crate) fn create(
         // ScrollView reveals off-screen slots when content grows past the
         // window width.
     })
-    .map(|inner| {
-        Box::new(crate::host_resize::HostResizable {
-            inner,
-            state,
-            width,
-            height,
-            zoom_reply,
-        }) as Box<dyn Editor>
-    })
+    .map(|inner| Box::new(HostResizable { inner, window }) as Box<dyn Editor>)
 }
 
 /// Builds a `Memo` that re-derives `derive(&params)` whenever `params_gen`
@@ -2319,8 +2307,7 @@ fn build_led_indicator_for_type(cx: &mut Context, mt: ModuleType) {
         ModuleType::Api5500EQ => {
             let params = cx.data::<Data>().params.clone();
             components::attach_tooltip(
-                ParamButton::new(cx, &params.api5500.eq_bypass)
-                    .disable_scroll_wheel()
+                components::wheel_free_button(cx, &params.api5500.eq_bypass)
                     .with_label("")
                     .class("module-led-indicator"),
                 "eq_bypass",
@@ -2329,8 +2316,7 @@ fn build_led_indicator_for_type(cx: &mut Context, mt: ModuleType) {
         ModuleType::ButterComp2 => {
             let params = cx.data::<Data>().params.clone();
             components::attach_tooltip(
-                ParamButton::new(cx, &params.buttercomp2.comp_bypass)
-                    .disable_scroll_wheel()
+                components::wheel_free_button(cx, &params.buttercomp2.comp_bypass)
                     .with_label("")
                     .class("module-led-indicator"),
                 "comp_bypass",
@@ -2339,8 +2325,7 @@ fn build_led_indicator_for_type(cx: &mut Context, mt: ModuleType) {
         ModuleType::PultecEQ => {
             let params = cx.data::<Data>().params.clone();
             components::attach_tooltip(
-                ParamButton::new(cx, &params.pultec.pultec_bypass)
-                    .disable_scroll_wheel()
+                components::wheel_free_button(cx, &params.pultec.pultec_bypass)
                     .with_label("")
                     .class("module-led-indicator"),
                 "pultec_bypass",
@@ -2351,8 +2336,7 @@ fn build_led_indicator_for_type(cx: &mut Context, mt: ModuleType) {
             {
                 let params = cx.data::<Data>().params.clone();
                 components::attach_tooltip(
-                    ParamButton::new(cx, &params.dynamic_eq.dyneq_bypass)
-                        .disable_scroll_wheel()
+                    components::wheel_free_button(cx, &params.dynamic_eq.dyneq_bypass)
                         .with_label("")
                         .class("module-led-indicator"),
                     "dyneq_bypass",
@@ -2362,8 +2346,7 @@ fn build_led_indicator_for_type(cx: &mut Context, mt: ModuleType) {
         ModuleType::Transformer => {
             let params = cx.data::<Data>().params.clone();
             components::attach_tooltip(
-                ParamButton::new(cx, &params.transformer.transformer_bypass)
-                    .disable_scroll_wheel()
+                components::wheel_free_button(cx, &params.transformer.transformer_bypass)
                     .with_label("")
                     .class("module-led-indicator"),
                 "transformer_bypass",
@@ -2374,8 +2357,7 @@ fn build_led_indicator_for_type(cx: &mut Context, mt: ModuleType) {
             {
                 let params = cx.data::<Data>().params.clone();
                 components::attach_tooltip(
-                    ParamButton::new(cx, &params.punch.punch_bypass)
-                        .disable_scroll_wheel()
+                    components::wheel_free_button(cx, &params.punch.punch_bypass)
                         .with_label("")
                         .class("module-led-indicator"),
                     "punch_bypass",
@@ -2387,8 +2369,7 @@ fn build_led_indicator_for_type(cx: &mut Context, mt: ModuleType) {
             {
                 let params = cx.data::<Data>().params.clone();
                 components::attach_tooltip(
-                    ParamButton::new(cx, &params.haas.haas_bypass)
-                        .disable_scroll_wheel()
+                    components::wheel_free_button(cx, &params.haas.haas_bypass)
                         .with_label("")
                         .class("module-led-indicator"),
                     "haas_bypass",
@@ -4483,7 +4464,7 @@ fn build_dyneq_back_view(
     gr_data: Arc<spectral::GainReductionData>,
 ) {
     let dyneq_open_signal = cx.data::<Data>().dyneq_open;
-    VStack::new(cx, |cx| {
+    build_back_view(cx, "dyneq-back-view", dyneq_open_signal, move |cx| {
         // Per-band analysis suggestion still waiting to be applied; set by the header's poll
         // timer, read by each band column's suggestion strip.
         #[cfg(feature = "dynamic_eq")]
@@ -4806,13 +4787,32 @@ fn build_dyneq_back_view(
 
         #[cfg(not(feature = "dynamic_eq"))]
         Label::new(cx, "enable dynamic_eq feature to use this module").class("module-type");
+    });
+}
+
+/// Shortest a back view lays out. In a window too short for that, it scrolls.
+const BACK_VIEW_MIN_HEIGHT_PX: f32 = 620.0;
+
+/// A full-screen view that covers the rack while `open`, styled by `class`.
+fn build_back_view(
+    cx: &mut Context,
+    class: &'static str,
+    open: Signal<bool>,
+    content: impl FnOnce(&mut Context) + 'static,
+) {
+    ScrollView::new(cx, move |cx| {
+        crate::pan_row::PanContent::new(cx, content)
+            .class(class)
+            .height(Stretch(1.0))
+            .min_height(Pixels(BACK_VIEW_MIN_HEIGHT_PX))
+            .width(Stretch(1.0))
+            .gap(Pixels(12.0))
+            .padding(Pixels(16.0));
     })
-    .class("dyneq-back-view")
+    .class("back-scroll")
     .height(Stretch(1.0))
     .width(Stretch(1.0))
-    .gap(Pixels(12.0))
-    .padding(Pixels(16.0))
-    .display(dyneq_open_signal.map(|o| if *o { Display::Flex } else { Display::None }));
+    .display(open.map(|o| if *o { Display::Flex } else { Display::None }));
 }
 
 // ============================================================================
@@ -4825,7 +4825,7 @@ fn build_dyneq_back_view(
 /// bypass. Brass theme throughout to match the front-panel plate.
 fn build_sheen_back_view(cx: &mut Context) {
     let sheen_open_signal = cx.data::<Data>().sheen_open;
-    VStack::new(cx, |cx| {
+    build_back_view(cx, "sheen-back-view", sheen_open_signal, |cx| {
         // ── Header row: back button + wordmark ─────────────────────────
         HStack::new(cx, |cx| {
             VStack::new(cx, |cx| {
@@ -4879,7 +4879,7 @@ fn build_sheen_back_view(cx: &mut Context) {
                     .width(Stretch(1.0));
                 let params = cx.data::<Data>().params.clone();
                 components::attach_tooltip(
-                    ParamButton::new(cx, &params.sheen.sheen_bypass)
+                    components::wheel_free_button(cx, &params.sheen.sheen_bypass)
                         .class("sheen-master-bypass")
                         .height(Pixels(32.0))
                         .width(Stretch(1.0)),
@@ -4958,13 +4958,7 @@ fn build_sheen_back_view(cx: &mut Context) {
         .gap(Pixels(12.0))
         .top(Pixels(0.0))
         .bottom(Pixels(0.0));
-    })
-    .class("sheen-back-view")
-    .height(Stretch(1.0))
-    .width(Stretch(1.0))
-    .gap(Pixels(12.0))
-    .padding(Pixels(16.0))
-    .display(sheen_open_signal.map(|o| if *o { Display::Flex } else { Display::None }));
+    });
 }
 
 /// One vertical column for a Sheen stage. The `is_first` flag decides which
@@ -4999,7 +4993,7 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
                     |p| &p.sheen.sheen_body_db,
                 );
                 components::attach_tooltip(
-                    ParamButton::new(cx, &params.sheen.sheen_body_bypass)
+                    components::wheel_free_button(cx, &params.sheen.sheen_body_bypass)
                         .class("sheen-stage-bypass")
                         .height(Pixels(24.0))
                         .width(Stretch(1.0)),
@@ -5017,7 +5011,7 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
                     |p| &p.sheen.sheen_presence_db,
                 );
                 components::attach_tooltip(
-                    ParamButton::new(cx, &params.sheen.sheen_presence_bypass)
+                    components::wheel_free_button(cx, &params.sheen.sheen_presence_bypass)
                         .class("sheen-stage-bypass")
                         .height(Pixels(24.0))
                         .width(Stretch(1.0)),
@@ -5035,7 +5029,7 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
                     |p| &p.sheen.sheen_air_db,
                 );
                 components::attach_tooltip(
-                    ParamButton::new(cx, &params.sheen.sheen_air_bypass)
+                    components::wheel_free_button(cx, &params.sheen.sheen_air_bypass)
                         .class("sheen-stage-bypass")
                         .height(Pixels(24.0))
                         .width(Stretch(1.0)),
@@ -5053,7 +5047,7 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
                     |p| &p.sheen.sheen_warmth,
                 );
                 components::attach_tooltip(
-                    ParamButton::new(cx, &params.sheen.sheen_warmth_bypass)
+                    components::wheel_free_button(cx, &params.sheen.sheen_warmth_bypass)
                         .class("sheen-stage-bypass")
                         .height(Pixels(24.0))
                         .width(Stretch(1.0)),
@@ -5081,7 +5075,7 @@ fn sheen_stage_column(cx: &mut Context, name: &'static str, sub: &'static str, _
                     |p| &p.sheen.sheen_width,
                 );
                 components::attach_tooltip(
-                    ParamButton::new(cx, &params.sheen.sheen_width_bypass)
+                    components::wheel_free_button(cx, &params.sheen.sheen_width_bypass)
                         .class("sheen-stage-bypass")
                         .height(Pixels(24.0))
                         .width(Stretch(1.0)),

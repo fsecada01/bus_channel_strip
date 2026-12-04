@@ -5,14 +5,12 @@
 //! The window has two independent settings: a zoom level, from a small set of buttons, and a
 //! size before zoom, set by the corner grip or by the host dragging its window.
 //!
-//! Per the issue's sign-off ("maintain aspect ratio... with letterboxing"),
-//! every produced size preserves the base window's aspect ratio exactly.
-//! The achievable range is the intersection of both axes' bounds rather
-//! than the literal corners, since scaling [`BASE_WINDOW_WIDTH`] /
+//! The size before zoom may have any aspect ratio. The zoom scales both axes
+//! alike. Its range is the intersection of both axes' bounds rather than the
+//! literal corners, since scaling [`BASE_WINDOW_WIDTH`] /
 //! [`BASE_WINDOW_HEIGHT`] uniformly to hit 1100 width would undershoot the
-//! 750 minimum height (and symmetrically at the top end) — this keeps every
-//! level strictly inside the stated 1100x750..=2400x1400 envelope without
-//! needing to composite actual letterbox bars.
+//! 750 minimum height (and symmetrically at the top end) — this keeps the base
+//! size at every level inside issue #20's 1100x750..=2400x1400 envelope.
 
 /// The GUI's original fixed size, and the size used at [`DEFAULT_ZOOM_LEVEL`].
 pub const BASE_WINDOW_WIDTH: u32 = 1300;

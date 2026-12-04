@@ -159,18 +159,21 @@ pub const COMPONENT_STYLES: &str = r#"
     background-color: #0c0f14;
 }
 
-.strip-scroll > scrollbar.vertical {
+.strip-scroll > scrollbar.vertical,
+.back-scroll > scrollbar.vertical {
     width: 12px;
     background-color: #0c0f14;
 }
 
-.strip-scroll > scrollbar > .thumb {
+.strip-scroll > scrollbar > .thumb,
+.back-scroll > scrollbar > .thumb {
     opacity: 1;
     background-color: #66748a;
 }
 
 /* vizia shows both bars when either direction overflows; show only the one with
    somewhere to go. */
+.back-scroll > scrollbar.horizontal,
 .strip-scroll.h-scroll > scrollbar.vertical,
 .strip-scroll.v-scroll > scrollbar.horizontal {
     display: none;

@@ -15,6 +15,51 @@ use vizia_plug::ViziaState;
 
 use crate::window_sizing::size_from_host;
 
+/// The size before zoom, as saved with the plugin state. Clones share it.
+#[derive(Clone)]
+pub(crate) struct SavedSize {
+    pub(crate) width: Arc<AtomicU32>,
+    pub(crate) height: Arc<AtomicU32>,
+}
+
+impl SavedSize {
+    pub(crate) fn load(&self) -> (u32, u32) {
+        (
+            self.width.load(Ordering::Relaxed),
+            self.height.load(Ordering::Relaxed),
+        )
+    }
+
+    /// Stores `size`, returning the one it replaces.
+    pub(crate) fn swap(&self, size: (u32, u32)) -> (u32, u32) {
+        (
+            self.width.swap(size.0, Ordering::Relaxed),
+            self.height.swap(size.1, Ordering::Relaxed),
+        )
+    }
+}
+
+/// What the editor wrapper, the corner grip and the zoom buttons share about the window.
+#[derive(Clone)]
+pub(crate) struct WindowSettings {
+    pub(crate) saved: SavedSize,
+    /// Holds the zoom factor, and reads `saved` back for `Editor::size`.
+    pub(crate) state: Arc<ViziaState>,
+    pub(crate) zoom_reply: Arc<ZoomReply>,
+}
+
+impl WindowSettings {
+    pub(crate) fn zoom(&self) -> f64 {
+        self.state.user_scale_factor()
+    }
+
+    /// The size the live window should have, before the zoom: the saved one, unless it is fitted
+    /// to the host's answer to a zoom request.
+    pub(crate) fn live_size(&self) -> (u32, u32) {
+        self.zoom_reply.live_size(self.saved.load(), self.zoom())
+    }
+}
+
 /// The host's answer to a zoom request. The window has to fit it, but it must not be saved: the
 /// size before zoom is the user's, set with the corner grip or by dragging the host window.
 ///
@@ -33,8 +78,9 @@ struct ZoomState {
 struct Reply {
     /// The size the host set, including the zoom.
     host: (u32, u32),
-    /// The saved size at that time. The reply lapses once the saved size changes.
+    /// The saved size and zoom at that time. The reply lapses once either changes.
     saved: (u32, u32),
+    zoom: f64,
     /// The size that fits `host`, before the zoom.
     live: (u32, u32),
 }
@@ -60,12 +106,17 @@ impl ZoomReply {
         let mut state = self.lock();
         if state.asking {
             let live = size_from_host(saved, host, zoom);
-            state.reply = Some(Reply { host, saved, live });
+            state.reply = Some(Reply {
+                host,
+                saved,
+                zoom,
+                live,
+            });
             return true;
         }
         state
             .reply
-            .is_some_and(|reply| reply.host == host && reply.saved == saved)
+            .is_some_and(|reply| reply.host == host && reply.answers(saved, zoom))
     }
 
     /// Drops the answer, returning whether there was one.
@@ -73,23 +124,25 @@ impl ZoomReply {
         self.lock().reply.take().is_some()
     }
 
-    /// The size the live window should have, before the zoom, when `saved` is the saved size.
-    pub(crate) fn live_size(&self, saved: (u32, u32)) -> (u32, u32) {
+    /// The size the live window should have, before the zoom, given the saved size and zoom.
+    fn live_size(&self, saved: (u32, u32), zoom: f64) -> (u32, u32) {
         self.lock()
             .reply
-            .filter(|reply| reply.saved == saved)
+            .filter(|reply| reply.answers(saved, zoom))
             .map_or(saved, |reply| reply.live)
+    }
+}
+
+impl Reply {
+    fn answers(&self, saved: (u32, u32), zoom: f64) -> bool {
+        self.saved == saved && self.zoom == zoom
     }
 }
 
 /// Wraps the `vizia_plug` editor, adding host resizing and forwarding everything else.
 pub(crate) struct HostResizable {
     pub(crate) inner: Box<dyn Editor>,
-    pub(crate) state: Arc<ViziaState>,
-    /// The window size before the zoom factor, as read back by `state`.
-    pub(crate) width: Arc<AtomicU32>,
-    pub(crate) height: Arc<AtomicU32>,
-    pub(crate) zoom_reply: Arc<ZoomReply>,
+    pub(crate) window: WindowSettings,
 }
 
 impl Editor for HostResizable {
@@ -99,7 +152,7 @@ impl Editor for HostResizable {
         context: Arc<dyn GuiContext>,
     ) -> Box<dyn Any + Send> {
         // A new window opens at the saved size.
-        self.zoom_reply.forget();
+        self.window.zoom_reply.forget();
         self.inner.spawn(parent, context)
     }
 
@@ -138,20 +191,16 @@ impl Editor for HostResizable {
     }
 
     fn set_size(&self, width: u32, height: u32) -> bool {
-        let current = (
-            self.width.load(Ordering::Relaxed),
-            self.height.load(Ordering::Relaxed),
-        );
-        let zoom = self.state.user_scale_factor();
-        if self.zoom_reply.takes(current, (width, height), zoom) {
+        let current = self.window.saved.load();
+        let zoom = self.window.zoom();
+        if self.window.zoom_reply.takes(current, (width, height), zoom) {
             return true;
         }
         // The live window may have been fitted to an earlier answer.
-        let fitted = self.zoom_reply.forget();
+        let fitted = self.window.zoom_reply.forget();
         let size = size_from_host(current, (width, height), zoom);
         if size != current {
-            self.width.store(size.0, Ordering::Relaxed);
-            self.height.store(size.1, Ordering::Relaxed);
+            self.window.saved.swap(size);
         }
         if size != current || fitted {
             // The live window can only be resized from the GUI thread's event loop. This makes
@@ -188,24 +237,28 @@ mod tests {
         }
     }
 
+    /// An editor at 150% zoom with the default size saved, counting how often it wakes the window.
+    fn editor(wakes: &Arc<AtomicUsize>) -> (HostResizable, WindowSettings) {
+        let window = WindowSettings {
+            saved: SavedSize {
+                width: Arc::new(AtomicU32::new(1300)),
+                height: Arc::new(AtomicU32::new(860)),
+            },
+            state: ViziaState::new_with_default_scale_factor(|| (0, 0), 1.5),
+            zoom_reply: Arc::default(),
+        };
+        let editor = HostResizable {
+            inner: Box::new(Inner(wakes.clone())),
+            window: window.clone(),
+        };
+        (editor, window)
+    }
+
     #[test]
     fn host_size_is_stored_without_the_zoom_and_wakes_the_window_once() {
         let wakes = Arc::new(AtomicUsize::new(0));
-        let width = Arc::new(AtomicU32::new(1300));
-        let height = Arc::new(AtomicU32::new(860));
-        let editor = HostResizable {
-            inner: Box::new(Inner(wakes.clone())),
-            state: ViziaState::new_with_default_scale_factor(|| (0, 0), 1.5),
-            width: width.clone(),
-            height: height.clone(),
-            zoom_reply: Arc::default(),
-        };
-        let stored = || {
-            (
-                width.load(Ordering::Relaxed),
-                height.load(Ordering::Relaxed),
-            )
-        };
+        let (editor, window) = editor(&wakes);
+        let stored = || window.saved.load();
 
         assert!(editor.resize_hint().can_resize);
 
@@ -222,23 +275,10 @@ mod tests {
     #[test]
     fn the_answer_to_a_zoom_request_is_fitted_but_not_saved() {
         let wakes = Arc::new(AtomicUsize::new(0));
-        let width = Arc::new(AtomicU32::new(1300));
-        let height = Arc::new(AtomicU32::new(860));
-        let zoom_reply = Arc::new(ZoomReply::default());
-        let editor = HostResizable {
-            inner: Box::new(Inner(wakes.clone())),
-            state: ViziaState::new_with_default_scale_factor(|| (0, 0), 1.5),
-            width: width.clone(),
-            height: height.clone(),
-            zoom_reply: zoom_reply.clone(),
-        };
-        let stored = || {
-            (
-                width.load(Ordering::Relaxed),
-                height.load(Ordering::Relaxed),
-            )
-        };
-        let live = || zoom_reply.live_size(stored());
+        let (editor, window) = editor(&wakes);
+        let zoom_reply = window.zoom_reply.clone();
+        let stored = || window.saved.load();
+        let live = || window.live_size();
 
         // The host clamps the zoomed window while being asked, then repeats itself.
         zoom_reply.ask(|| assert!(editor.set_size(1600, 900)));
@@ -263,7 +303,13 @@ mod tests {
 
         // An answer lapses when the saved size changes under it, as on a state load.
         zoom_reply.ask(|| assert!(editor.set_size(1200, 750)));
-        width.store(1100, Ordering::Relaxed);
+        window.saved.swap((1100, 600));
+        assert_eq!(live(), (1100, 600));
+
+        // And when the zoom changes under it.
+        zoom_reply.ask(|| assert!(editor.set_size(1200, 750)));
+        assert_ne!(live(), (1100, 600));
+        window.state.set_user_scale_factor(1.0);
         assert_eq!(live(), (1100, 600));
     }
 }

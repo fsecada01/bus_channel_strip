@@ -3,14 +3,13 @@
 //! The corner grip that resizes the plugin window, separately from the zoom. It also applies
 //! sizes set by the host (see `host_resize`), being the one view that tracks the window size.
 
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
 use nice_plug::prelude::GuiContext;
 use vizia_plug::vizia::prelude::*;
 use vizia_plug::widgets::RawParamEvent;
 
-use crate::host_resize::ZoomReply;
+use crate::host_resize::{SavedSize, WindowSettings};
 use crate::window_sizing::dragged_size;
 
 const GRIP_SIZE_PX: f32 = 18.0;
@@ -22,33 +21,25 @@ struct Drag {
 }
 
 pub(crate) struct ResizeGrip {
-    width: Arc<AtomicU32>,
-    height: Arc<AtomicU32>,
+    window: WindowSettings,
     gui_context: Arc<dyn GuiContext>,
-    zoom_reply: Arc<ZoomReply>,
     drag: Option<Drag>,
-    /// The size last given to the live window.
+    /// The size and zoom last given to the live window.
     applied: (u32, u32),
+    applied_zoom: f64,
 }
 
 impl ResizeGrip {
     pub(crate) fn place(
         cx: &mut Context,
-        width: Arc<AtomicU32>,
-        height: Arc<AtomicU32>,
+        window: WindowSettings,
         gui_context: Arc<dyn GuiContext>,
-        zoom_reply: Arc<ZoomReply>,
     ) {
-        let applied = (
-            width.load(Ordering::Relaxed),
-            height.load(Ordering::Relaxed),
-        );
         Self {
-            applied,
-            width,
-            height,
+            applied: window.saved.load(),
+            applied_zoom: window.zoom(),
+            window,
             gui_context,
-            zoom_reply,
             drag: None,
         }
         .build(cx, |_| {})
@@ -64,16 +55,14 @@ impl ResizeGrip {
         .cursor(CursorIcon::NwseResize);
     }
 
-    /// The size the window should have now: the saved one, unless it is fitted to the host's
-    /// answer to a zoom request.
-    fn live_size(&self) -> (u32, u32) {
-        self.zoom_reply.live_size((
-            self.width.load(Ordering::Relaxed),
-            self.height.load(Ordering::Relaxed),
-        ))
-    }
-
+    /// Gives the live window `size` and the zoom, where they differ from what it last got.
+    /// This is the one place that does, so a zoom from a state load reaches the window too.
     fn apply(&mut self, cx: &mut EventContext, (width, height): (u32, u32)) {
+        let zoom = self.window.zoom();
+        if self.applied_zoom != zoom {
+            self.applied_zoom = zoom;
+            cx.emit(WindowEvent::SetUserScale(zoom));
+        }
         if self.applied != (width, height) {
             self.applied = (width, height);
             cx.emit(WindowEvent::SetSize(WindowSize { width, height }));
@@ -82,44 +71,29 @@ impl ResizeGrip {
 
     fn resize(&mut self, cx: &mut EventContext, size: (u32, u32)) {
         let gui_context = &self.gui_context;
-        let granted = request_size(&self.width, &self.height, size, || {
-            gui_context.request_resize()
-        });
-        if let Some(size) = granted {
+        if request_size(&self.window.saved, size, || gui_context.request_resize()) {
             // After a refusal, the previous size may be one fitted to the host.
-            let size = self.zoom_reply.live_size(size);
+            let size = self.window.live_size();
             self.apply(cx, size);
         }
     }
 }
 
-/// Stores `size` and asks the host for it through `request`. Returns the size the window should
-/// now have: `size`, or the previous one, stored again, if the host refused. `None` if `size` is
-/// already stored.
+/// Stores `size` and asks the host for it through `request`, storing the previous size again if
+/// the host refuses. Returns `false`, without asking, if `size` is already stored.
 ///
 /// Only CLAP reports a refusal: the VST3 and standalone wrappers of `nice-plug` 0.1.10 always
 /// return `true`.
-fn request_size(
-    width: &AtomicU32,
-    height: &AtomicU32,
-    size: (u32, u32),
-    request: impl FnOnce() -> bool,
-) -> Option<(u32, u32)> {
-    let old = (
-        width.swap(size.0, Ordering::Relaxed),
-        height.swap(size.1, Ordering::Relaxed),
-    );
-    if old == size {
-        return None;
-    }
+fn request_size(saved: &SavedSize, size: (u32, u32), request: impl FnOnce() -> bool) -> bool {
     // The size must be stored first: the host reads it back through `Editor::size`.
-    if request() {
-        Some(size)
-    } else {
-        width.store(old.0, Ordering::Relaxed);
-        height.store(old.1, Ordering::Relaxed);
-        Some(old)
+    let old = saved.swap(size);
+    if old == size {
+        return false;
     }
+    if !request() {
+        saved.swap(old);
+    }
+    true
 }
 
 impl View for ResizeGrip {
@@ -130,10 +104,10 @@ impl View for ResizeGrip {
     fn event(&mut self, cx: &mut EventContext, event: &mut Event) {
         // Sent to every view on the idle tick after `HostResizable::set_size` stores a size, after a
         // zoom change, and after a state load. No `request_resize` here: `nice-plug` already makes
-        // one when it loads a state with the editor open.
+        // one when it loads a state with the editor open, and `AppEvent::SetZoom` makes its own.
         event.map(|param_event: &RawParamEvent, _| {
             if matches!(param_event, RawParamEvent::ParametersChanged) {
-                let size = self.live_size();
+                let size = self.window.live_size();
                 self.apply(cx, size);
             }
         });
@@ -141,7 +115,7 @@ impl View for ResizeGrip {
             WindowEvent::MouseDown(MouseButton::Left) => {
                 self.drag = Some(Drag {
                     pointer: (cx.mouse().cursor_x, cx.mouse().cursor_y),
-                    size: self.live_size(),
+                    size: self.window.live_size(),
                 });
                 cx.capture();
                 meta.consume();
@@ -172,33 +146,30 @@ impl View for ResizeGrip {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicU32;
+
     use super::*;
 
     #[test]
     fn a_refused_size_is_not_kept() {
-        let width = AtomicU32::new(1300);
-        let height = AtomicU32::new(860);
-        let stored = || {
-            (
-                width.load(Ordering::Relaxed),
-                height.load(Ordering::Relaxed),
-            )
+        let saved = SavedSize {
+            width: Arc::new(AtomicU32::new(1300)),
+            height: Arc::new(AtomicU32::new(860)),
         };
         // Asks for `size`, checking that the host can already read it back when asked.
         let ask = |size: (u32, u32), accept: bool| {
-            request_size(&width, &height, size, || {
-                assert_eq!(stored(), size);
+            request_size(&saved, size, || {
+                assert_eq!(saved.load(), size);
                 accept
             })
         };
 
-        assert_eq!(ask((1400, 900), true), Some((1400, 900)));
-        assert_eq!(stored(), (1400, 900));
+        assert!(ask((1400, 900), true));
+        assert_eq!(saved.load(), (1400, 900));
 
-        assert_eq!(ask((1500, 1000), false), Some((1400, 900)));
-        assert_eq!(stored(), (1400, 900));
+        assert!(ask((1500, 1000), false));
+        assert_eq!(saved.load(), (1400, 900));
 
-        let unchanged = request_size(&width, &height, (1400, 900), || panic!("asked again"));
-        assert_eq!(unchanged, None);
+        assert!(!request_size(&saved, (1400, 900), || panic!("asked again")));
     }
 }
