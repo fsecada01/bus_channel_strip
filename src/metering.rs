@@ -437,6 +437,13 @@ impl Taps {
         self.selected.store(code, Ordering::Relaxed);
     }
 
+    /// **GUI thread.** Stops feeding the rings, if module `code` is the one feeding them.
+    pub fn release(&self, code: u8) {
+        if self.selected() == code {
+            self.select(TAP_NONE);
+        }
+    }
+
     /// **GUI thread.** Newest samples ahead of the selected module.
     pub fn latest_pre(&self, out: &mut [f32]) -> bool {
         self.pre.latest(self.pre_since.load(Ordering::Relaxed), out)
@@ -469,6 +476,16 @@ mod tests {
         let mut out = [0.0; 2];
         assert!(ring.latest(0, &mut out));
         assert_eq!(out, [3.0, 4.0]);
+    }
+
+    #[test]
+    fn releasing_leaves_another_modules_taps_alone() {
+        let taps = Taps::new();
+        taps.select(2);
+        taps.release(5);
+        assert_eq!(taps.selected(), 2);
+        taps.release(2);
+        assert_eq!(taps.selected(), TAP_NONE);
     }
 
     #[test]

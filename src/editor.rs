@@ -197,6 +197,8 @@ pub struct Data {
     pub meter_scale: Signal<u8>,
     /// The rack's bounds, physical px.
     pub rack_bounds: BoundingBox,
+    /// `rack_bounds` when the open graph was placed.
+    graph_rack: BoundingBox,
     /// GUI-only expand state for each of the 4 DynEQ bands. Never accessed from audio thread.
     pub dyneq_band_expand: Arc<[AtomicBool; 4]>,
     /// Incremented on every ToggleDynEQBand — used as a Memo dependency to trigger .display() re-evaluation.
@@ -419,7 +421,13 @@ impl Model for Data {
                     self.set_graph(None);
                 }
             }
-            AppEvent::RackMoved(bounds) => self.rack_bounds = *bounds,
+            AppEvent::RackMoved(bounds) => {
+                self.rack_bounds = *bounds;
+                // A resized window leaves the popover behind.
+                if crate::graph_popover::rack_resized(self.graph_rack, *bounds) {
+                    self.set_graph(None);
+                }
+            }
             AppEvent::ToggleMeters(code) => {
                 self.set_aids(metering::toggle_meters(self.aids.get(), *code));
             }
@@ -497,6 +505,7 @@ impl Model for Data {
             }
 
             AppEvent::SetZoom(level) => {
+                self.set_graph(None);
                 // Real, live host-window resize (issue #20). Three steps,
                 // per vizia#701 + vizia-plug#21:
                 //   1. Write the new scale into the window's `ViziaState` (a
@@ -570,6 +579,7 @@ impl Model for Data {
             }
 
             AppEvent::ClearFocus => {
+                self.set_graph(None);
                 self.focused_slot.set(None);
                 self.drag_source.set(None);
                 self.drop_target.set(None);
@@ -703,10 +713,6 @@ impl Model for Data {
 }
 
 impl Data {
-    /// Focus a slot ONLY if it holds a real module. Empty slots silently
-    /// stay unfocused — focusing one would collapse every real slot via
-    /// the "any-other-focused → collapsed" render rule, leaving nothing
-    /// to inspect.
     /// Saves the meter switches and updates the widgets that follow them.
     fn set_aids(&mut self, switches: u32) {
         self.params.aids.store(switches, Ordering::Relaxed);
@@ -720,9 +726,14 @@ impl Data {
         }
         self.taps
             .select(panel.map_or(TAP_NONE, |p| crate::module_type_index(p.module) as u8));
+        self.graph_rack = self.rack_bounds;
         self.graph.set(panel);
     }
 
+    /// Focus a slot ONLY if it holds a real module. Empty slots silently
+    /// stay unfocused — focusing one would collapse every real slot via
+    /// the "any-other-focused → collapsed" render rule, leaving nothing
+    /// to inspect.
     fn focus_if_real(&mut self, idx: usize) {
         if slot_module_type(&self.params, idx) != ModuleType::Empty {
             self.set_graph(None);
@@ -1342,9 +1353,6 @@ pub(crate) fn create(
     taps: Arc<Taps>,
     meters: Arc<Meters>,
 ) -> Option<Box<dyn Editor>> {
-    // A popover left open when the last editor closed is gone now, and so are old meter readings.
-    taps.select(TAP_NONE);
-    meters.clear();
     let window = WindowSettings {
         saved: SavedSize {
             width: params.window_width.clone(),
@@ -1355,6 +1363,11 @@ pub(crate) fn create(
     };
     let window_for_data = window.clone();
     create_vizia_editor(editor_state, ViziaTheming::Custom, move |cx, gui_cx| {
+        // Runs each time the window opens: a popover left open last time is gone now, and so are
+        // old meter readings.
+        taps.select(TAP_NONE);
+        meters.clear();
+
         cx.add_stylesheet(COMPONENT_STYLES)
             .expect("Failed to add stylesheet");
 
@@ -1390,6 +1403,7 @@ pub(crate) fn create(
             aids: Signal::new(params.aids.load(Ordering::Relaxed)),
             meter_scale: Signal::new(params.meter_scale.load(Ordering::Relaxed)),
             rack_bounds: BoundingBox::default(),
+            graph_rack: BoundingBox::default(),
             dyneq_band_expand: Arc::new([
                 AtomicBool::new(false),
                 AtomicBool::new(false),
@@ -1635,11 +1649,12 @@ pub(crate) fn create(
                 let sheen_open = cx.data::<Data>().sheen_open;
                 let taps = cx.data::<Data>().taps.clone();
                 Binding::new(cx, sheen_open, move |_| {
-                    taps.select(if sheen_open.get() {
-                        SHEEN_CODE as u8
+                    if sheen_open.get() {
+                        taps.select(SHEEN_CODE as u8);
                     } else {
-                        TAP_NONE
-                    });
+                        // Also runs when a closed view is closed again, with a graph open.
+                        taps.release(SHEEN_CODE as u8);
+                    }
                 });
             }
 
@@ -2408,11 +2423,9 @@ fn build_full_slot(cx: &mut Context, slot_idx: usize, mt: ModuleType, theme: Mod
             VStack::new(cx, |cx| build_bypass_button_for_type(cx, mt))
                 .width(Stretch(1.0))
                 .height(Auto);
-            if mt != ModuleType::Empty {
-                build_meters_button(cx, crate::module_type_index(mt));
-            }
-            // Dynamic EQ has its spectrum on its back view.
+            // Dynamic EQ has neither: its meters and spectrum are on its back view.
             if !matches!(mt, ModuleType::Empty | ModuleType::DynamicEQ) {
+                build_meters_button(cx, crate::module_type_index(mt));
                 build_graph_button(cx, slot_idx, mt, theme.accent_color());
             }
         })
@@ -4544,14 +4557,13 @@ macro_rules! dyneq_band_col {
             });
             {
                 let params = cx.data::<Data>().params.clone();
-                let code = crate::module_type_index(ModuleType::DynamicEQ);
-                meter_aid(cx, code, |cx| {
-                    DynEqTriggerBar::new(cx, $gr_data.clone(), params, $band_idx)
-                        .height(Pixels(3.0))
-                        .width(Stretch(1.0))
-                        .top(Pixels(2.0))
-                        .bottom(Pixels(0.0));
-                });
+                let aids = cx.data::<Data>().aids;
+                DynEqTriggerBar::new(cx, $gr_data.clone(), params, $band_idx)
+                    .height(Pixels(3.0))
+                    .width(Stretch(1.0))
+                    .top(Pixels(2.0))
+                    .bottom(Pixels(0.0))
+                    .display(unless_ears_only(aids));
             }
 
             // Tier 2 — conditionally built when band is expanded.

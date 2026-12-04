@@ -9,7 +9,7 @@ use crate::metering::{
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use vizia_plug::vizia::prelude::*;
 use vizia_plug::vizia::vg;
 
@@ -110,12 +110,14 @@ fn readout(db: f32) -> String {
     }
 }
 
-/// Seconds since the last call, limited so a long pause does not jump.
-fn tick(last: &mut Instant) -> f32 {
-    let now = Instant::now();
-    let seconds = now.duration_since(*last).as_secs_f32().min(0.5);
-    *last = now;
-    seconds
+/// A meter that has not drawn for this long was off screen.
+const OFF_SCREEN: Duration = Duration::from_millis(500);
+
+/// Seconds since the last frame. `None` on the first frame and after the meter was off screen:
+/// the peaks that piled up meanwhile are old news.
+fn tick(last: &mut Option<Instant>, now: Instant) -> Option<f32> {
+    let gap = now.duration_since(last.replace(now)?);
+    (gap < OFF_SCREEN).then_some(gap.as_secs_f32())
 }
 
 // -- IN and OUT meters --------------------------------------------------------
@@ -134,7 +136,7 @@ struct StripState {
     shown_db: [f32; 2],
     hold: PeakHold,
     overs: u32,
-    last: Instant,
+    last: Option<Instant>,
 }
 
 /// Sample peak and RMS of the signal after the IN fader or after the OUT fader. A click on the bars
@@ -163,7 +165,7 @@ impl StripMeter {
                 shown_db: [METER_FLOOR_DB; 2],
                 hold: PeakHold::default(),
                 overs: 0,
-                last: Instant::now(),
+                last: None,
             }),
         }
         .build(cx, |_| {})
@@ -209,7 +211,15 @@ impl View for StripMeter {
         let scale = MeterScale::from_code(self.scale.load(Ordering::Relaxed));
         let mut state = self.state.borrow_mut();
 
-        let seconds = tick(&mut state.last);
+        let seconds = tick(&mut state.last, Instant::now()).unwrap_or_else(|| {
+            // The over counter and a held-for-good peak survive: they last until clicked.
+            self.data().take_peak();
+            state.shown_db = [METER_FLOOR_DB; 2];
+            if !state.hold.infinite {
+                state.hold = PeakHold::default();
+            }
+            0.0
+        });
         let peaks = self.data().take_peak().map(peak_db);
         for (shown, &peak) in state.shown_db.iter_mut().zip(&peaks) {
             *shown = peak_fall(*shown, peak, seconds);
@@ -367,7 +377,19 @@ struct CardState {
     holds: [PeakHold; 2],
     reduction: f32,
     reduction_hold: PeakHold,
-    last: Instant,
+    last: Option<Instant>,
+}
+
+impl Default for CardState {
+    fn default() -> Self {
+        Self {
+            shown_db: [METER_FLOOR_DB; 4],
+            holds: [PeakHold::default(); 2],
+            reduction: 0.0,
+            reduction_hold: PeakHold::default(),
+            last: None,
+        }
+    }
 }
 
 /// Peak levels into and out of one module, with its reduction or stereo correlation.
@@ -389,13 +411,7 @@ impl CardMeter {
             code,
             extra,
             pen: Pen::new(),
-            state: RefCell::new(CardState {
-                shown_db: [METER_FLOOR_DB; 4],
-                holds: [PeakHold::default(); 2],
-                reduction: 0.0,
-                reduction_hold: PeakHold::default(),
-                last: Instant::now(),
-            }),
+            state: RefCell::default(),
         }
         .build(cx, |_| {})
         .height(Pixels(rows * ROW_PX + (rows - 1.0) * ROW_GAP_PX))
@@ -416,7 +432,17 @@ impl View for CardMeter {
         let s = cx.scale_factor();
         let meter = &self.meters.modules[self.code.min(SHEEN_CODE)];
         let mut state = self.state.borrow_mut();
-        let seconds = tick(&mut state.last);
+        let now = Instant::now();
+        let seconds = tick(&mut state.last, now).unwrap_or_else(|| {
+            meter.pre.take_peak();
+            meter.post.take_peak();
+            meter.reduction_db.take();
+            *state = CardState {
+                last: Some(now),
+                ..CardState::default()
+            };
+            0.0
+        });
 
         backing(canvas, bounds);
         let bar_x = bounds.x + 32.0 * s;
@@ -525,5 +551,20 @@ impl View for CardMeter {
         }
 
         cx.needs_redraw();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_meter_back_from_off_screen_starts_over() {
+        let start = Instant::now();
+        let mut last = None;
+        assert_eq!(tick(&mut last, start), None, "first frame");
+        let next = start + Duration::from_millis(16);
+        assert_eq!(tick(&mut last, next), Some(0.016));
+        assert_eq!(tick(&mut last, next + Duration::from_secs(3)), None);
     }
 }

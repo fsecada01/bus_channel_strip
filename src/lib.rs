@@ -1461,11 +1461,11 @@ impl Plugin for BusChannelStrip {
             _context.set_latency_samples(latency);
         });
 
-        // Global bypass — pass audio through untouched (bar the latency the
-        // host has already been told about).
         #[cfg(feature = "gui")]
         let watch = self.watch();
 
+        // Global bypass — pass audio through untouched (bar the latency the
+        // host has already been told about).
         if self.params.global.global_bypass.value() {
             // The meters show what passes through.
             #[cfg(feature = "gui")]

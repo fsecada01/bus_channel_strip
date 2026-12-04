@@ -31,7 +31,7 @@ The K scales follow Bob Katz's K-System. Calibrating your monitor level is still
 
 ## Module card meters
 
-Each card shows the level going into the module and coming out of it. Some add a third reading:
+Each card except Dynamic EQ shows the level going into the module and coming out of it. Some add a third reading:
 
 | Module | Extra reading |
 |---|---|
@@ -46,6 +46,8 @@ Each card shows the level going into the module and coming out of it. Some add a
 
 Both are saved with the session, as is the meter scale.
 
+The Dynamic EQ card has no `METERS` button. `EARS ONLY` hides the trigger bars in its back view.
+
 ## Module graphs
 
 Press **`GRAPH`** on a card to open its graph beside it. The card's knobs stay usable, and the picture follows them, even with no audio playing.
@@ -58,6 +60,6 @@ Press **`GRAPH`** on a card to open its graph beside it. The card's knobs stay u
 | Punch | The clipping curve, and a drum hit before and after the module |
 | Haas | How wide each frequency comes out, with the live stereo correlation |
 
-One graph is open at a time. It closes when you press `GRAPH` again, `×` or `Esc`, when you press on another card, and when its card moves, is hidden or leaves the rack.
+One graph is open at a time. It closes when you press `GRAPH` again, `×` or `Esc`, when you press on another card or `EXIT FOCUS`, when you change the zoom or resize the window, and when its card moves, is hidden or leaves the rack.
 
-Dynamic EQ has no `GRAPH` button: its [back view](/bus_channel_strip/modules/dynamic_eq/) already has the spectrum. [Sheen](/bus_channel_strip/modules/sheen/)'s back view shows its EQ curve, the audio spectrum and its meters without a button.
+Dynamic EQ has no `GRAPH` button either: its [back view](/bus_channel_strip/modules/dynamic_eq/) already has the spectrum. [Sheen](/bus_channel_strip/modules/sheen/)'s back view shows its EQ curve, the audio spectrum and its meters without a button.

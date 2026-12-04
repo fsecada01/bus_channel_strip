@@ -95,6 +95,19 @@ pub struct GraphFeed {
     pub sample_rate: Arc<spectral::LevelMeterData>,
 }
 
+/// Whether the rack has changed size or moved since a popover was placed. Layout rounding can shift
+/// it by a pixel, which does not count.
+pub fn rack_resized(placed: BoundingBox, now: BoundingBox) -> bool {
+    [
+        placed.x - now.x,
+        placed.y - now.y,
+        placed.w - now.w,
+        placed.h - now.h,
+    ]
+    .iter()
+    .any(|change| change.abs() > 2.0)
+}
+
 /// The line under the title and the line under the graph.
 fn captions(module: ModuleType) -> (&'static str, &'static str) {
     match module {
@@ -225,6 +238,14 @@ mod tests {
             280.0,
             scale,
         )
+    }
+
+    #[test]
+    fn a_pixel_of_rounding_is_not_a_resize() {
+        let placed = bounds(198.0, 94.0, 980.0, 752.0);
+        assert!(!rack_resized(placed, bounds(198.0, 94.0, 981.0, 753.0)));
+        assert!(rack_resized(placed, bounds(198.0, 94.0, 930.0, 752.0)));
+        assert!(rack_resized(placed, bounds(198.0, 94.0, 980.0, 702.0)));
     }
 
     #[test]
