@@ -5,6 +5,8 @@ description: Level meters, the METERS and EARS ONLY switches, and the graph each
 
 None of this changes the audio. The meters and graphs run only while the plugin window is open.
 
+Under global `BYPASS`, `IN` and `OUT` show the signal passing through. The module meters and the audio in the graphs fall silent, since no module is running.
+
 ## IN and OUT meters
 
 A tall meter sits beside the `IN` fader and another beside the `OUT` fader. `IN` reads after the input trim, so it shows what hits the first module. `OUT` reads after the output gain.
