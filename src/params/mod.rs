@@ -31,7 +31,7 @@ use nice_plug::prelude::*;
 #[cfg(feature = "gui")]
 use std::sync::atomic::AtomicBool;
 #[cfg(feature = "gui")]
-use std::sync::atomic::AtomicU32;
+use std::sync::atomic::{AtomicU32, AtomicU8};
 #[cfg(feature = "gui")]
 use std::sync::Arc;
 #[cfg(feature = "gui")]
@@ -81,6 +81,16 @@ pub struct BusChannelStripParams {
     #[cfg(feature = "gui")]
     #[persist = "ui-window-height"]
     pub window_height: Arc<AtomicU32>,
+
+    /// Numbering of the IN and OUT meters, a `metering::MeterScale` code.
+    #[cfg(feature = "gui")]
+    #[persist = "ui-meter-scale"]
+    pub meter_scale: Arc<AtomicU8>,
+
+    /// Which meters are switched off, and EARS ONLY. Bits as in `metering`.
+    #[cfg(feature = "gui")]
+    #[persist = "ui-aids"]
+    pub aids: Arc<AtomicU32>,
 }
 
 // Not derivable: the `gui` build seeds `editor_state` via `editor::default_state()`.
@@ -111,6 +121,10 @@ impl Default for BusChannelStripParams {
             window_width,
             #[cfg(feature = "gui")]
             window_height,
+            #[cfg(feature = "gui")]
+            meter_scale: Arc::new(AtomicU8::new(0)),
+            #[cfg(feature = "gui")]
+            aids: Arc::new(AtomicU32::new(0)),
         }
     }
 }

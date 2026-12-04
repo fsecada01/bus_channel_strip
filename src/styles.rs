@@ -717,6 +717,73 @@ pub const COMPONENT_STYLES: &str = r#"
    pointer-events disabled so it doesn't intercept the on_drop on the slot
    underneath the cursor. */
 
+.graph-btn {
+    width: 52px;
+    height: 1s;
+    min-height: 24px;
+    font-size: 10px;
+    font-weight: 700;
+    color: #d0d8e0;
+    background-color: rgba(10, 13, 18, 0.7);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 3px;
+    alignment: center;
+}
+
+.graph-btn:hover {
+    background-color: rgba(60, 70, 90, 0.9);
+}
+
+/* METERS, EARS ONLY and meter-scale buttons. */
+.view-switch {
+    width: 1s;
+    height: 22px;
+    font-size: 10px;
+    font-weight: 700;
+    color: #d0d8e0;
+    background-color: rgba(10, 13, 18, 0.7);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 3px;
+    padding: 0px;
+    alignment: center;
+}
+
+.view-switch:hover {
+    background-color: rgba(60, 70, 90, 0.9);
+}
+
+.view-switch.view-switch-on,
+.graph-btn.view-switch-on {
+    color: #8fe08f;
+    border-color: #4dbd4d;
+}
+
+.graph-popover {
+    background-color: #161b24;
+    border: 1px solid #4a5568;
+    border-radius: 6px;
+    padding: 8px;
+    z-index: 50;
+}
+
+.graph-title {
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.graph-legend {
+    font-size: 10px;
+    color: #8a94a6;
+}
+
+.graph-close {
+    width: 22px;
+    height: 20px;
+    color: #d0d8e0;
+    background-color: transparent;
+    alignment: center;
+}
+
 .drag-ghost {
     background-color: rgba(20, 24, 32, 0.92);
     color: rgb(240, 244, 252);
