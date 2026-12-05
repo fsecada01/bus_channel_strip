@@ -331,6 +331,10 @@ struct BusChannelStrip {
     /// The gain Auto Gain applies, ramped per block: the correction above with the input
     /// trim undone.
     auto_gain_ramp: shaping::BlockRamp,
+    /// The gain ahead of and behind each module and Sheen, by module code.
+    trim_ramps: [TrimRamps; params::TRIMMED],
+    /// How long a trim takes to reach a new setting.
+    trim_ramp_samples: u32,
     /// Samples of global-bypass audio still inside the latency-compensating delays. They
     /// were never processed, so Auto Gain leaves them alone.
     bypass_tail: usize,
@@ -448,6 +452,8 @@ impl Default for BusChannelStrip {
             sheen_sat_data: Arc::new(spectral::LevelMeterData::new()),
             auto_gain_correction: 1.0,
             auto_gain_ramp: shaping::BlockRamp::default(),
+            trim_ramps: Default::default(),
+            trim_ramp_samples: 0,
             bypass_tail: 0,
         }
     }
@@ -472,7 +478,38 @@ fn module_type_index(mt: ModuleType) -> usize {
     }
 }
 
+/// How long a trim takes to glide to a new setting.
+const TRIM_RAMP_SECONDS: f32 = 0.02;
+
+/// The gain ahead of and behind one module.
+#[derive(Clone, Copy, Default)]
+struct TrimRamps {
+    input: shaping::GainRamp,
+    output: shaping::GainRamp,
+}
+
+impl TrimRamps {
+    fn reset(&mut self) {
+        self.input.reset();
+        self.output.reset();
+    }
+}
+
 impl BusChannelStrip {
+    /// Point module `code`'s trims at this block's settings.
+    fn retarget_trims(&mut self, code: usize) {
+        let bypassed = self.params.module_bypassed(code);
+        let (input, output) = self.params.trim(code).targets_db(bypassed);
+        let ramps = &mut self.trim_ramps[code];
+        ramps.input.retarget(input, self.trim_ramp_samples);
+        ramps.output.retarget(output, self.trim_ramp_samples);
+    }
+
+    /// Forget every trim's position: the next block takes the settings at once.
+    fn reset_trims(&mut self) {
+        self.trim_ramps.iter_mut().for_each(TrimRamps::reset);
+    }
+
     // ── Per-module processing helpers ────────────────────────────────────────
     // Each helper is idempotent-safe to call zero or one times per buffer:
     //   • update_parameters() advances smoothers/coefficients even when bypassed
@@ -519,6 +556,8 @@ impl BusChannelStrip {
                     self.params.buttercomp2.comp_output.value(),
                     self.params.buttercomp2.comp_dry_wet.value(),
                 );
+                self.compressor
+                    .set_sc_hp(self.params.buttercomp2.comp_sc_hp_freq.value());
                 self.compressor.process(buffer);
                 self.compressor.get_gain_reduction_db()
             }
@@ -1290,6 +1329,7 @@ impl Plugin for BusChannelStrip {
         // TODO: query actual sample rate from _context or BufferConfig
         // Reinitialize modules with the actual sample rate
         let sr = _buffer_config.sample_rate;
+        self.trim_ramp_samples = (sr * TRIM_RAMP_SECONDS).round() as u32;
         self.spectrum_sample_rate
             .value
             .store(sr.to_bits(), std::sync::atomic::Ordering::Relaxed);
@@ -1381,6 +1421,7 @@ impl Plugin for BusChannelStrip {
     }
 
     fn reset(&mut self) {
+        self.reset_trims();
         // Reset buffers and envelopes here. This can be called from the audio thread and may not
         // allocate. You can remove this function if you do not need it.
         #[cfg(feature = "api5500")]
@@ -1494,6 +1535,7 @@ impl Plugin for BusChannelStrip {
             }
             self.end_module_block(buffer.samples());
             self.bypass_tail = self.reported_latency as usize;
+            self.reset_trims();
             // Both gains sit out global bypass; do not let them come back gliding.
             for gain in [&self.params.global.input_gain, &self.params.global.gain] {
                 gain.smoothed.reset(gain.value());
@@ -1541,15 +1583,31 @@ impl Plugin for BusChannelStrip {
                 continue;
             }
             seen[idx] = true;
+            // The PRE meter shows what the module receives, the POST meter what it hands on.
+            self.retarget_trims(idx);
+            self.trim_ramps[idx].input.apply(buffer);
             #[cfg(feature = "gui")]
             self.watch_pre(watch, idx, buffer);
             self.dispatch_module(mt, buffer, aux);
+            self.trim_ramps[idx].output.apply(buffer);
             #[cfg(feature = "gui")]
             self.watch_post(watch, idx, buffer);
             #[cfg(feature = "diagnostics")]
             self.spectrum_data
                 .probe
                 .note_stage_peak(slot + 1, diagnostics::peak(buffer.as_slice_immutable()));
+        }
+
+        // A module that is not in the rack comes back at its settings, without a glide.
+        for (ramps, in_rack) in self
+            .trim_ramps
+            .iter_mut()
+            .zip(seen)
+            .take(params::SHEEN_TRIM)
+        {
+            if !in_rack {
+                ramps.reset();
+            }
         }
 
         // Pultec dropped from the chain but still owes its reported latency
@@ -1607,9 +1665,13 @@ impl Plugin for BusChannelStrip {
                 self.params.sheen.sheen_width.value(),
                 self.params.sheen.sheen_width_bypass.value(),
             );
+            // Outside the Auto Gain measurement, so Sheen's trims stay audible.
+            self.retarget_trims(params::SHEEN_TRIM);
+            self.trim_ramps[params::SHEEN_TRIM].input.apply(buffer);
             #[cfg(feature = "gui")]
             self.watch_pre(watch, metering::SHEEN_CODE, buffer);
             self.sheen.process(buffer);
+            self.trim_ramps[params::SHEEN_TRIM].output.apply(buffer);
             #[cfg(feature = "gui")]
             self.watch_post(watch, metering::SHEEN_CODE, buffer);
             {

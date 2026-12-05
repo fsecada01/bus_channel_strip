@@ -62,6 +62,7 @@ pub enum CompressorSettings {
     Classic {
         compress: f32,
         output: f32,
+        sidechain_hp: f32,
         mix: f32,
     },
     Vca {
@@ -100,6 +101,7 @@ impl CompressorSettings {
             ButterComp2Model::Classic => Self::Classic {
                 compress: p.comp_compress.value(),
                 output: p.comp_output.value(),
+                sidechain_hp,
                 mix,
             },
             ButterComp2Model::Vca => Self::Vca {
@@ -141,10 +143,12 @@ impl CompressorSettings {
             Self::Classic {
                 compress,
                 output,
+                sidechain_hp,
                 mix,
             } => {
                 let mut comp = ButterComp2::new(RATE);
                 comp.update_parameters(compress, output, mix);
+                comp.set_sc_hp(sidechain_hp);
                 comp.end_block();
                 run(&mut left, &mut right, |buffer| comp.process(buffer));
             }

@@ -15,6 +15,7 @@ mod punch;
 mod routing;
 mod sheen;
 mod transformer;
+mod trims;
 
 pub use api5500::Api5500Params;
 pub use buttercomp2::ButterComp2Params;
@@ -26,6 +27,12 @@ pub use punch::PunchParams;
 pub use routing::RoutingParams;
 pub use sheen::SheenParams;
 pub use transformer::TransformerParams;
+pub use trims::TrimParams;
+
+/// Module codes with trims: the seven slot modules, then Sheen.
+pub const TRIMMED: usize = 8;
+/// Sheen's code. It is not a slot module.
+pub const SHEEN_TRIM: usize = 7;
 
 use nice_plug::prelude::*;
 #[cfg(feature = "gui")]
@@ -59,6 +66,24 @@ pub struct BusChannelStripParams {
     pub sheen: SheenParams,
     #[nested]
     pub routing: RoutingParams,
+
+    // Gain into and out of each module and Sheen. The prefix gives each its own IDs.
+    #[nested(id_prefix = "api5500")]
+    pub trim_api5500: TrimParams,
+    #[nested(id_prefix = "comp")]
+    pub trim_comp: TrimParams,
+    #[nested(id_prefix = "pultec")]
+    pub trim_pultec: TrimParams,
+    #[nested(id_prefix = "dyneq")]
+    pub trim_dyneq: TrimParams,
+    #[nested(id_prefix = "transformer")]
+    pub trim_transformer: TrimParams,
+    #[nested(id_prefix = "punch")]
+    pub trim_punch: TrimParams,
+    #[nested(id_prefix = "haas")]
+    pub trim_haas: TrimParams,
+    #[nested(id_prefix = "sheen")]
+    pub trim_sheen: TrimParams,
 
     /// GUI window size / HiDPI zoom state. Persisted so the plugin reopens at
     /// the same zoom level across DAW sessions (issue #20).
@@ -112,6 +137,14 @@ impl Default for BusChannelStripParams {
             haas: HaasParams::default(),
             sheen: SheenParams::default(),
             routing: RoutingParams::default(),
+            trim_api5500: TrimParams::new("API 5500"),
+            trim_comp: TrimParams::new("Comp"),
+            trim_pultec: TrimParams::new("Pultec"),
+            trim_dyneq: TrimParams::new("Dyn EQ"),
+            trim_transformer: TrimParams::new("Transformer"),
+            trim_punch: TrimParams::new("Punch"),
+            trim_haas: TrimParams::new("Haas"),
+            trim_sheen: TrimParams::new("Sheen"),
 
             #[cfg(feature = "gui")]
             editor_state: crate::editor::default_state(window_width.clone(), window_height.clone()),
@@ -125,6 +158,36 @@ impl Default for BusChannelStripParams {
             meter_scale: Arc::new(AtomicU8::new(0)),
             #[cfg(feature = "gui")]
             aids: Arc::new(AtomicU32::new(0)),
+        }
+    }
+}
+
+impl BusChannelStripParams {
+    /// The trims of module `code`: a slot module's index, or [`SHEEN_TRIM`].
+    pub fn trim(&self, code: usize) -> &TrimParams {
+        match code {
+            0 => &self.trim_api5500,
+            1 => &self.trim_comp,
+            2 => &self.trim_pultec,
+            3 => &self.trim_dyneq,
+            4 => &self.trim_transformer,
+            5 => &self.trim_punch,
+            6 => &self.trim_haas,
+            _ => &self.trim_sheen,
+        }
+    }
+
+    /// Whether module `code` is switched off.
+    pub fn module_bypassed(&self, code: usize) -> bool {
+        match code {
+            0 => self.api5500.eq_bypass.value(),
+            1 => self.buttercomp2.comp_bypass.value(),
+            2 => self.pultec.pultec_bypass.value(),
+            3 => self.dynamic_eq.dyneq_bypass.value(),
+            4 => self.transformer.transformer_bypass.value(),
+            5 => self.punch.punch_bypass.value(),
+            6 => self.haas.haas_bypass.value(),
+            _ => self.sheen.sheen_bypass.value(),
         }
     }
 }

@@ -28,6 +28,11 @@ const SC_HP_OFF_HZ: f32 = 20.0;
 /// predictable; higher Q would ring and make attack timing unpredictable.
 const SC_HP_Q: f32 = 0.707;
 
+/// Whether `hz` is far enough above the bottom of the range to filter at all.
+fn sc_hp_engaged(hz: f32) -> bool {
+    hz > SC_HP_OFF_HZ + 0.1
+}
+
 /// Retune a stereo pair of detector high-pass filters, only when the frequency moved.
 /// `update_coefficients` keeps the filter state, so knob moves don't click.
 fn set_sc_hp_coefficients(
@@ -889,7 +894,7 @@ impl OpticalCompressor {
 
     /// Corner of the detector high-pass; at its minimum it is off.
     pub fn set_sc_hp(&mut self, hz: f32) {
-        self.sc_hp_on = hz > SC_HP_OFF_HZ + 0.1;
+        self.sc_hp_on = sc_hp_engaged(hz);
         set_sc_hp_coefficients(
             &mut self.sc_hp_l,
             &mut self.sc_hp_r,
@@ -1087,6 +1092,15 @@ extern "C" {
     fn buttercomp2_set_compress(state: *mut ButterComp2State, compress: f64);
     fn buttercomp2_set_output(state: *mut ButterComp2State, output: f64);
     fn buttercomp2_set_dry_wet(state: *mut ButterComp2State, dry_wet: f64);
+    fn buttercomp2_set_sidechain_hp(
+        state: *mut ButterComp2State,
+        enabled: i32,
+        b0: f64,
+        b1: f64,
+        b2: f64,
+        a1: f64,
+        a2: f64,
+    );
     fn buttercomp2_snap_parameters(state: *mut ButterComp2State);
     fn buttercomp2_process_stereo(
         state: *mut ButterComp2State,
@@ -1108,6 +1122,9 @@ pub struct ButterComp2 {
     state: *mut ButterComp2State,
     /// Set by `process`, cleared by `end_block`.
     ran: bool,
+    sample_rate: f32,
+    /// The sidechain high-pass frequency last passed down.
+    sc_hp_hz: f32,
 }
 
 impl ButterComp2 {
@@ -1115,7 +1132,12 @@ impl ButterComp2 {
     pub fn new(sample_rate: f32) -> Self {
         let state = unsafe { buttercomp2_create(sample_rate as f64) };
         assert!(!state.is_null(), "Failed to create ButterComp2 state");
-        Self { state, ran: false }
+        Self {
+            state,
+            ran: false,
+            sample_rate,
+            sc_hp_hz: SC_HP_OFF_HZ,
+        }
     }
 
     /// Update compressor parameters: the original's three knobs, passed straight through.
@@ -1130,6 +1152,31 @@ impl ButterComp2 {
             buttercomp2_set_compress(self.state, f64::from(compress));
             buttercomp2_set_output(self.state, f64::from(output));
             buttercomp2_set_dry_wet(self.state, f64::from(dry_wet));
+        }
+    }
+
+    /// High-pass what the detector hears, so low end does not drive the compression. The
+    /// audio is not filtered. At 20 Hz the filter is off.
+    pub fn set_sc_hp(&mut self, hz: f32) {
+        if (hz - self.sc_hp_hz).abs() <= 0.1 {
+            return;
+        }
+        let tuned = hz.clamp(SC_HP_OFF_HZ, 800.0);
+        let Ok(c) = biquad_coeffs(Type::HighPass, self.sample_rate, tuned, SC_HP_Q) else {
+            return;
+        };
+        self.sc_hp_hz = hz;
+        // Safety: self.state is the valid ButterComp2State* allocated in `new`.
+        unsafe {
+            buttercomp2_set_sidechain_hp(
+                self.state,
+                i32::from(sc_hp_engaged(hz)),
+                f64::from(c.b0),
+                f64::from(c.b1),
+                f64::from(c.b2),
+                f64::from(c.a1),
+                f64::from(c.a2),
+            );
         }
     }
 
@@ -1214,6 +1261,55 @@ mod tests {
     use super::*;
 
     // ── ButterComp2 (FFI-wrapped Classic model) ─────────────────────────────────
+
+    /// A tone through Classic at heavy compression, sidechain filter at `sc_hp`.
+    fn classic_tone(freq: f32, sc_hp: Option<f32>) -> Vec<f32> {
+        let mut left: Vec<f32> = (0..48_000)
+            .map(|i| 0.5 * (core::f32::consts::TAU * freq * i as f32 / 48_000.0).sin())
+            .collect();
+        let mut right = left.clone();
+        let mut comp = ButterComp2::new(48_000.0);
+        comp.update_parameters(0.8, 0.5, 1.0);
+        if let Some(hz) = sc_hp {
+            comp.set_sc_hp(hz);
+        }
+        for (l, r) in left.chunks_mut(256).zip(right.chunks_mut(256)) {
+            let mut buffer = Buffer::default();
+            let samples = l.len();
+            // SAFETY: the slices outlive the buffer.
+            unsafe {
+                buffer.set_slices(samples, |slices| {
+                    slices.clear();
+                    slices.push(l);
+                    slices.push(r);
+                });
+            }
+            comp.process(&mut buffer);
+        }
+        left.split_off(24_000)
+    }
+
+    fn tone_rms(x: &[f32]) -> f32 {
+        (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
+    }
+
+    #[test]
+    fn classic_sidechain_filter_at_20_hz_is_off() {
+        assert_eq!(classic_tone(60.0, Some(20.0)), classic_tone(60.0, None));
+    }
+
+    #[test]
+    fn classic_sidechain_filter_spares_low_end_and_leaves_highs_alone() {
+        let gain = |freq: f32| {
+            let change =
+                tone_rms(&classic_tone(freq, Some(500.0))) / tone_rms(&classic_tone(freq, None));
+            20.0 * change.log10()
+        };
+        let (low, high) = (gain(60.0), gain(5_000.0));
+        println!("classic sidechain at 500 Hz: 60 Hz {low:+.2} dB, 5 kHz {high:+.2} dB");
+        assert!(low > 1.0, "60 Hz changed by {low} dB");
+        assert!(high.abs() < 0.5, "5 kHz changed by {high} dB");
+    }
 
     /// Process a stereo pair in blocks of `block` samples.
     fn run_stereo(

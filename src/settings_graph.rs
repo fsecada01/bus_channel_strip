@@ -135,6 +135,9 @@ impl<S: Copy + PartialEq, P> Cache<S, P> {
 
 // -- Compressor ---------------------------------------------------------------
 
+/// The compressor's module code, for its trims.
+const COMPRESSOR_CODE: usize = 1;
+
 /// Output level against input level, with a dot for the audio.
 pub struct CompressorGraph {
     params: Arc<BusChannelStripParams>,
@@ -181,7 +184,10 @@ impl CompressorGraph {
         if !self.taps.latest_post(&mut samples) {
             return;
         }
-        let output = peak_db(&samples);
+        // POST is taken after the OUT trim, and the curve is the compressor alone.
+        let bypassed = self.params.module_bypassed(COMPRESSOR_CODE);
+        let (_, trim) = self.params.trim(COMPRESSOR_CODE).targets_db(bypassed);
+        let output = peak_db(&samples) - trim;
         *self.dot.borrow_mut() = (input > COMP_MIN_DB).then_some((input, output));
     }
 }

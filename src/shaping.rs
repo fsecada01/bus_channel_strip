@@ -2,6 +2,8 @@
 // Copyright (C) 2025-2026 Francis Secada
 use crate::svf::{SvfCoefficients, SvfType, TptSvf};
 use biquad::{Coefficients, Errors, Type};
+use nice_plug::buffer::Buffer;
+use nice_plug::util;
 
 /// Builds biquad coefficients via `from_normalized_params` (Nyquist = 1),
 /// clamping the normalized corner just below Nyquist to avoid the
@@ -282,6 +284,120 @@ impl BlockRamp {
     /// False until the first block, and again after a block the module sat out.
     pub fn is_running(&self) -> bool {
         self.primed
+    }
+}
+
+/// A gain that moves to a new setting by a constant ratio per sample, which is a straight
+/// line in dB. Two ramps given opposite settings together therefore cancel at every sample.
+/// The first setting after `new` or `reset` is taken at once.
+#[derive(Clone, Copy, Default)]
+pub struct GainRamp {
+    gain: f32,
+    ratio: f32,
+    remaining: u32,
+    target_db: f32,
+    primed: bool,
+}
+
+impl GainRamp {
+    /// Head for `db` over `ramp_samples`. Repeating the current target changes nothing.
+    pub fn retarget(&mut self, db: f32, ramp_samples: u32) {
+        if self.primed && db == self.target_db {
+            return;
+        }
+        let target = util::db_to_gain(db);
+        if self.primed && ramp_samples > 0 {
+            self.ratio = (target / self.gain).powf(1.0 / ramp_samples as f32);
+            self.remaining = ramp_samples;
+        } else {
+            self.gain = target;
+            self.remaining = 0;
+            self.primed = true;
+        }
+        self.target_db = db;
+    }
+
+    #[inline]
+    fn advance(&mut self) -> f32 {
+        if self.remaining > 0 {
+            self.remaining -= 1;
+            self.gain = if self.remaining == 0 {
+                util::db_to_gain(self.target_db)
+            } else {
+                self.gain * self.ratio
+            };
+        }
+        self.gain
+    }
+
+    /// Scale `buffer` in place. Settled at 0 dB the samples are not touched.
+    pub fn apply(&mut self, buffer: &mut Buffer) {
+        if self.remaining == 0 && self.target_db == 0.0 {
+            return;
+        }
+        for channel_samples in buffer.iter_samples() {
+            let gain = self.advance();
+            for sample in channel_samples {
+                *sample *= gain;
+            }
+        }
+    }
+
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
+#[cfg(test)]
+mod gain_ramp_tests {
+    use super::GainRamp;
+    use nice_plug::util::db_to_gain;
+
+    fn take(ramp: &mut GainRamp, n: usize) -> Vec<f32> {
+        (0..n).map(|_| ramp.advance()).collect()
+    }
+
+    #[test]
+    fn the_first_setting_is_taken_at_once() {
+        let mut ramp = GainRamp::default();
+        ramp.retarget(6.0, 100);
+        assert_eq!(take(&mut ramp, 2), [db_to_gain(6.0); 2]);
+    }
+
+    #[test]
+    fn a_change_moves_evenly_in_db_and_lands_exactly() {
+        let mut ramp = GainRamp::default();
+        ramp.retarget(0.0, 100);
+        ramp.retarget(12.0, 100);
+        let gains = take(&mut ramp, 101);
+        let halfway = 20.0 * gains[49].log10();
+        assert!((halfway - 6.0).abs() < 0.001, "{halfway}");
+        assert_eq!(gains[99], db_to_gain(12.0));
+        assert_eq!(gains[100], db_to_gain(12.0));
+    }
+
+    #[test]
+    fn opposite_ramps_cancel_on_every_sample_even_when_redirected() {
+        let (mut up, mut down) = (GainRamp::default(), GainRamp::default());
+        up.retarget(0.0, 960);
+        down.retarget(0.0, 960);
+        for (db, samples) in [(24.0, 300), (-12.0, 1500)] {
+            up.retarget(db, 960);
+            down.retarget(-db, 960);
+            for (a, b) in take(&mut up, samples).iter().zip(take(&mut down, samples)) {
+                assert!((a * b - 1.0).abs() < 1e-4, "{a} * {b}");
+            }
+        }
+    }
+
+    #[test]
+    fn repeating_the_target_does_not_restart_the_ramp() {
+        let mut ramp = GainRamp::default();
+        ramp.retarget(0.0, 100);
+        ramp.retarget(6.0, 100);
+        take(&mut ramp, 60);
+        ramp.retarget(6.0, 100);
+        assert_eq!(take(&mut ramp, 40)[39], db_to_gain(6.0));
     }
 }
 
