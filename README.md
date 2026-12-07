@@ -56,7 +56,8 @@ New in beta.2:
 - **Trims and meters on every module:** `IN` and `OUT` gain faders with level meters on each card, plus `LINK`, and `IN`/`OUT` strips with meters at the ends of the rack.
 - **Detailed module view:** click a module's name plate for its graph, long faders and every control with larger knobs.
 - **Resizable window and rack scrolling,** and a new input gain ahead of the first module.
-- **Compressor changes:** Classic is now Airwindows ButterComp2, and `MIX` and `SC HP` work on the models where they did nothing. **Existing sessions that use the compressor can sound different,** and a saved Classic Output value now means something else, so back up your sessions and read the [changelog](https://fsecada01.github.io/bus_channel_strip/changelog/) first.
+- **Compressor changes:** Classic is now Airwindows ButterComp2, `MIX` and `SC HP` work on the models where they did nothing, and a saved Classic Output value now means something else.
+- **Existing sessions can sound different:** those that use the compressor, Punch Soft mode or Auto Gain with Sheen, that automate Haas, or that run at 44.1 or 48 kHz with a saturation stage switched off. Back up your sessions and read the [changelog](https://fsecada01.github.io/bus_channel_strip/changelog/) first.
 
 From beta.1:
 
