@@ -7,7 +7,11 @@ For full release notes, binaries, and platform-specific archives, see the [GitHu
 
 ---
 
-## Unreleased
+## v2.0.0-beta.2 — 2026-12-06
+
+:::caution[Pre-release]
+The second public beta of v2.0.0, published as a [GitHub pre-release](https://github.com/fsecada01/bus_channel_strip/releases/tag/v2.0.0-beta.2). 24 parameter IDs were added (187 in all) and none changed, so v1.0 and beta.1 sessions load unchanged.
+:::
 
 - **Resizable window.** Drag the grip in the bottom right corner, or let the host resize the window. The size is saved with the session and is separate from the zoom level.
 - **Rack scrolling.** The rack scrolls up and down as well as sideways, so every control can be reached in a short or zoomed-in window. The mouse wheel over empty card space scrolls; over a knob or fader it still adjusts it. The compressor model, transformer model, clip mode, oversampling and Haas mode selectors no longer change with the wheel, and neither do the buttons on the module cards or in the Dynamic EQ and Sheen views. Those two views scroll when the window is too short for them.

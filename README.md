@@ -25,7 +25,7 @@ Every module is individually bypassable and fully automatable. The signal chain 
 
 ## Download
 
-The current build is the **v2.0.0-beta.1** [pre-release](https://github.com/fsecada01/bus_channel_strip/releases/tag/v2.0.0-beta.1). The [latest stable release](../../releases/latest) is still v1.0.0, so the "latest" link does not point at the beta.
+The current build is the **v2.0.0-beta.2** [pre-release](https://github.com/fsecada01/bus_channel_strip/releases/tag/v2.0.0-beta.2). The [latest stable release](../../releases/latest) is still v1.0.0, so the "latest" link does not point at the beta.
 
 | Platform | Installer | Manual archive |
 |----------|-----------|----------------|
@@ -49,7 +49,16 @@ The Windows and macOS installers install system-wide (the macOS `.pkg` uses `/Li
 
 ---
 
-## What's New in v2.0.0-beta.1
+## What's New in the v2.0 betas
+
+New in beta.2:
+
+- **Trims and meters on every module:** `IN` and `OUT` gain faders with level meters on each card, plus `LINK`, and `IN`/`OUT` strips with meters at the ends of the rack.
+- **Detailed module view:** click a module's name plate for its graph, long faders and every control with larger knobs.
+- **Resizable window and rack scrolling,** and a new input gain ahead of the first module.
+- **Compressor fixes:** Classic is now Airwindows ButterComp2 and `MIX` and `SC HP` now work on the models where they did nothing.
+
+From beta.1:
 
 - **Hardware-style GUI:** faceplates, knobs and faders rendered in Blender for every module.
 - **Presets:** 20 factory presets, a browser, and user save/load.
@@ -100,7 +109,7 @@ The seven-slot rack got a ground-up UX overhaul:
 
 ## Coming in v2.0
 
-**Status:** v2.0.0-beta.1 is out. Everything below is implemented except macOS code signing and notarization, which is waiting on certificates. Still open before 2.0.0: signing, listening tests, and checks of the Daylight theme, 150%/200% zoom and long sessions. Resizing ships as discrete zoom levels (75% to 200%), and saturation oversampling is adaptive (4x below 88 kHz, 2x from 88.2 kHz up).
+**Status:** v2.0.0-beta.2 is out. Everything below is implemented except macOS code signing and notarization, which is waiting on certificates. Still open before 2.0.0: signing, listening tests, and checks of the Daylight theme, 150%/200% zoom and long sessions. Resizing ships as discrete zoom levels (75% to 200%), and saturation oversampling is adaptive (4x below 88 kHz, 2x from 88.2 kHz up).
 
 Theme: **"Stop sounding digital."** A perceived-quality release targeting the four artifacts that read as "digital" to a trained ear — top-octave aliasing, midrange phase smear, lifeless memoryless saturation, and overly-precise stereo imaging. ~3-month scope. Full requirements in [`docs/V2_ROADMAP.md`](docs/V2_ROADMAP.md).
 
