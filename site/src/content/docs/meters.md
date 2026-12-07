@@ -1,9 +1,9 @@
 ---
-title: Meters and Graphs
-description: Level meters, the METERS and EARS ONLY switches, and the graph each module draws of its own settings.
+title: Meters, Trims and Graphs
+description: Level meters, the IN and OUT trim on every module, the METERS and EARS ONLY switches, and the graph each module draws of its own settings.
 ---
 
-None of this changes the audio. The meters and graphs run only while the plugin window is open.
+The meters and graphs do not change the audio, and run only while the plugin window is open. The trims are gain, and do change it.
 
 Under global `BYPASS`, `IN` and `OUT` show the signal passing through. The module meters and the audio in the graphs fall silent, since no module is running.
 
@@ -33,7 +33,7 @@ The K scales follow Bob Katz's K-System. Calibrating your monitor level is still
 
 ## Module card meters
 
-Each card except Dynamic EQ shows the level going into the module and coming out of it. Some add a third reading:
+Each card shows the level going into the module and coming out of it, as two meters. Some cards add a third reading:
 
 | Module | Extra reading |
 |---|---|
@@ -41,9 +41,20 @@ Each card except Dynamic EQ shows the level going into the module and coming out
 | Punch | `CLIP`, how much the clipper took off. The transient shaper is not counted |
 | Haas | `CORR`, stereo correlation of the output, from -1 to +1 |
 
+## Module trims
+
+Under each meter on a card is a horizontal fader: `IN` sets the gain going into the module and `OUT` the gain coming out. Sheen has the same pair in its back view.
+
+- The faders cover ±12 dB. The range button beside them switches to ±24 dB, and a trim beyond ±12 dB shows the wide range whatever the button says.
+- Double-click a value to type it. Hold **Shift** while dragging for fine steps.
+- **`LINK`** takes the input gain back off after the module, so pushing a module harder with `IN` does not simply play louder. It cancels the gain you added; it does not match loudness, because the module's own gain still counts.
+- A bypassed module passes the signal at unity, whatever its trims say.
+
+The trims are the [module trim parameters](/bus_channel_strip/parameters/#module-trims), so they save with the session and can be automated.
+
 ## METERS and EARS ONLY
 
-- **`METERS`** on a card hides or shows that card's meters and curves.
+- **`METERS`** on a card, or in a module's detailed view, hides or shows that module's meters and curves.
 - **`EARS ONLY`** in the header hides every meter, curve and graph, including `IN` and `OUT`. Turning it off brings back what each card had before.
 
 Both are saved with the session, as is the meter scale.
@@ -52,7 +63,7 @@ The Dynamic EQ card has no `METERS` button. `EARS ONLY` hides the trigger bars i
 
 ## Module graphs
 
-Press **`GRAPH`** on a card to open its graph beside it. The card's knobs stay usable, and the picture follows them, even with no audio playing.
+Click a module's name plate for its detailed view: a large graph, long `IN` and `OUT` faders and every control, with larger knobs. The picture follows the knobs, even with no audio playing. `STRIP VIEW` or `Esc` goes back to the rack.
 
 | Module | What the graph shows |
 |---|---|
@@ -62,6 +73,4 @@ Press **`GRAPH`** on a card to open its graph beside it. The card's knobs stay u
 | Punch | The clipping curve, and a drum hit before and after the module |
 | Haas | How wide each frequency comes out, with the live stereo correlation |
 
-One graph is open at a time. It closes when you press `GRAPH` again, `×` or `Esc`, when you press on another card or `EXIT FOCUS`, when you change the zoom or resize the window, and when its card moves, is hidden or leaves the rack.
-
-Dynamic EQ has no `GRAPH` button either: its [back view](/bus_channel_strip/modules/dynamic_eq/) already has the spectrum. [Sheen](/bus_channel_strip/modules/sheen/)'s back view shows its EQ curve, the audio spectrum and its meters without a button.
+Dynamic EQ opens its [back view](/bus_channel_strip/modules/dynamic_eq/) instead, which already has the spectrum. [Sheen](/bus_channel_strip/modules/sheen/)'s back view shows its EQ curve, the audio spectrum and its meters.

@@ -1,6 +1,6 @@
 ---
 title: Parameter Reference
-description: Complete reference for all 163 parameter IDs
+description: Complete reference for all 187 parameter IDs
 ---
 
 :::caution[Parameter ID Stability]
@@ -9,7 +9,7 @@ Parameter IDs are permanent. Changing an `#[id = "..."]` value breaks existing D
 
 Parameter IDs are written into every DAW session file and preset. The display name (shown in the DAW) can change, but the `#[id]` string never can.
 
-This page lists every parameter ID the plugin defines (163 in total). The ranges, defaults, units, skews and smoothing styles below are taken from the definitions in `src/params/`. "Skewed range" means a non-linear fader curve, and a negative skew factor gives the low end of the range more fader travel.
+This page lists every parameter ID the plugin defines (187 in total). The ranges, defaults, units, skews and smoothing styles below are taken from the definitions in `src/params/`. "Skewed range" means a non-linear fader curve, and a negative skew factor gives the low end of the range more fader travel.
 
 :::note[Default state]
 A fresh instance starts with every slot module bypassed: `eq_bypass`, `comp_bypass`, `pultec_bypass`, `dyneq_bypass`, `transformer_bypass`, `haas_bypass` and `punch_bypass` default to on. Sheen is pinned at the master end and starts engaged (`sheen_bypass` defaults to off), so a fresh instance still colours the audio. Turn on `sheen_bypass` to leave the signal to the slot modules, or `global_bypass` to bypass everything.
@@ -25,6 +25,39 @@ A fresh instance starts with every slot module bypassed: `eq_bypass`, `comp_bypa
 | Gain | `gain` | -30 to +30 | 0 | dB | Master output gain, the last stage of the chain (the `OUT` strip). Stored as linear, displayed as dB. Logarithmic smoothing (50 ms) |
 | Bypass | `global_bypass` | on/off | off | — | Passes audio through without running any module, Sheen included, and without Input Gain or Gain. The latency reported to the host (Pultec linear phase, Punch) is held. The saturation oversampler delay is not reported and not held, so toggling bypass moves the signal by that much: about 16.5 samples (11 from 88.2 kHz up) each for Sheen, an engaged Pultec and an engaged 1176 FET compressor, and twice that for an engaged Transformer. With default settings only Sheen contributes |
 | Auto Gain | `global_auto_gain` | on/off | off | — | Measures the RMS level after Input Gain and again after the slot modules, smooths that correction, and undoes Input Gain as it moves, so the output matches the level before Input Gain. Sheen sits after the second measurement, so its lift is not compensated away. The correction is limited to about ±18 dB and is applied after Sheen, before the master Gain |
+
+---
+
+## Module trims
+
+Gain ahead of and behind each slot module and Sheen, set with the `IN` and `OUT` faders on its card and in its detailed view. The faders cover ±12 dB, with a switch for the full ±24 dB; a trim beyond ±12 dB shows the wide range whatever the switch says. A change glides, so automating a trim does not click. While **Trim Link** is on, the input trim is taken back off after the module; it does not match loudness. A bypassed module sits at unity whatever its trims say. Sessions saved before these existed load at 0 dB with Link on, which changes nothing.
+
+| Parameter Name | ID | Range | Default | Unit |
+|---------------|-----|-------|---------|------|
+| API 5500 In Trim | `api5500_trim_in` | -24 to +24 | 0 | dB |
+| API 5500 Out Trim | `api5500_trim_out` | -24 to +24 | 0 | dB |
+| API 5500 Trim Link | `api5500_trim_link` | on/off | on | — |
+| Comp In Trim | `comp_trim_in` | -24 to +24 | 0 | dB |
+| Comp Out Trim | `comp_trim_out` | -24 to +24 | 0 | dB |
+| Comp Trim Link | `comp_trim_link` | on/off | on | — |
+| Pultec In Trim | `pultec_trim_in` | -24 to +24 | 0 | dB |
+| Pultec Out Trim | `pultec_trim_out` | -24 to +24 | 0 | dB |
+| Pultec Trim Link | `pultec_trim_link` | on/off | on | — |
+| Dyn EQ In Trim | `dyneq_trim_in` | -24 to +24 | 0 | dB |
+| Dyn EQ Out Trim | `dyneq_trim_out` | -24 to +24 | 0 | dB |
+| Dyn EQ Trim Link | `dyneq_trim_link` | on/off | on | — |
+| Transformer In Trim | `transformer_trim_in` | -24 to +24 | 0 | dB |
+| Transformer Out Trim | `transformer_trim_out` | -24 to +24 | 0 | dB |
+| Transformer Trim Link | `transformer_trim_link` | on/off | on | — |
+| Punch In Trim | `punch_trim_in` | -24 to +24 | 0 | dB |
+| Punch Out Trim | `punch_trim_out` | -24 to +24 | 0 | dB |
+| Punch Trim Link | `punch_trim_link` | on/off | on | — |
+| Haas In Trim | `haas_trim_in` | -24 to +24 | 0 | dB |
+| Haas Out Trim | `haas_trim_out` | -24 to +24 | 0 | dB |
+| Haas Trim Link | `haas_trim_link` | on/off | on | — |
+| Sheen In Trim | `sheen_trim_in` | -24 to +24 | 0 | dB |
+| Sheen Out Trim | `sheen_trim_out` | -24 to +24 | 0 | dB |
+| Sheen Trim Link | `sheen_trim_link` | on/off | on | — |
 
 ---
 

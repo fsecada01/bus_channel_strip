@@ -20,7 +20,7 @@ export default defineConfig({
       sidebar: [
         { label: 'Overview', link: '/' },
         { label: 'Getting Started', link: '/install/' },
-        { label: 'Meters and Graphs', link: '/meters/' },
+        { label: 'Meters, Trims and Graphs', link: '/meters/' },
         {
           label: 'Modules',
           items: [

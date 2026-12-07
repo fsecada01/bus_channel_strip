@@ -19,7 +19,7 @@ Seven reorderable slots are driven by the `module_order_*` params; the default f
 - ✅ ALL 7 SLOT MODULES + SHEEN POLISH STAGE IMPLEMENTED
 - ✅ MULTI-FX RACK REDESIGN: native vizia drag-drop, swap-or-insert hit-test, live drop preview, floating ghost label, focus mode (1-7 / Esc), library sidebar as sole add path
 - ✅ BRUSHED-BRASS BRAND PLATE → SHEEN BACK VIEW (mutually exclusive with DynEQ back view)
-- ✅ 163 PARAMETER IDS (7 NON-AUTOMATABLE)
+- ✅ 187 PARAMETER IDS (7 NON-AUTOMATABLE)
 - ✅ LOCAL BUILD, BUNDLE, AND DEPLOY WORKING
 - ✅ SUCCESSFUL VST3 AND CLAP BUNDLE CREATION
 - ✅ CI bundles the plugins per platform and builds the Windows MSI and macOS pkg installers (`.github/workflows/main.yml`)
@@ -99,7 +99,7 @@ Reserve worktrees for when work genuinely needs to run in parallel (e.g. multipl
 ## File Structure
 
 **Core Plugin:**
-- `src/lib.rs` - Main plugin entry point (163 parameter IDs, slot reordering, master-end Sheen dispatch)
+- `src/lib.rs` - Main plugin entry point (187 parameter IDs, slot reordering, master-end Sheen dispatch)
 - `src/api5500.rs` - 5-band semi-parametric EQ (custom implementation)
 - `src/buttercomp2.rs` - Airwindows ButterComp2 FFI wrapper
 - `src/pultec.rs` - Custom Pultec EQP-1A style EQ with tube saturation
@@ -109,6 +109,8 @@ Reserve worktrees for when work genuinely needs to run in parallel (e.g. multipl
 - `src/punch.rs` - Clipper + Transient Shaper module (hard/soft/cubic clip, 8x oversampling, transient detection)
 - `src/sheen.rs` - **Pinned master-end "polish coat"** — 5 stages (BODY low shelf, PRESENCE peak, AIR high shelf, WARMTH Sonnox Inflator polynomial @ 4× oversample, 2× from 88.2 kHz, WIDTH M/S side-only). Not a slot module. Default-on at factory tuning.
 - `src/editor.rs` - vizia GUI: chassis header + brass plate, library sidebar, scrollable rack with native drag-drop + live drop preview + floating ghost, DynEQ back view, Sheen back view (mutually exclusive)
+- `src/editor/module_view.rs`, `src/editor/trim.rs` - a module's detailed view (opened from its name plate) and the IN/OUT trim faders with their meters, shared by the cards and the detailed view
+- `src/module_graph.rs`, `src/level_meter.rs`, `src/metering.rs` - the graph each module draws of its settings, the meter widgets and the audio-to-GUI meter taps
 - `src/components.rs` - Reusable vizia UI components
 - `src/styles.rs` - CSS-like styling for vizia GUI (includes brass plate + Sheen back view themes)
 - `src/svf.rs` - TPT / zero-delay-feedback state-variable filter core (`SvfCoefficients`, `TptSvf`) — the v2.0 filter topology behind every EQ stage (API5500, Pultec, DynamicEQ, Sheen). Null-tested against the biquad reference.
@@ -145,7 +147,7 @@ The CPU work (Phases 0-3) is recorded in `docs/adr/0017-cpu-policy-adaptive-over
 ## Architecture Notes
 
 **Plugin Architecture:**
-- Built on NIH-Plug framework with 163 parameter IDs
+- Built on NIH-Plug framework with 187 parameter IDs
 - 7 reorderable slot modules + 1 pinned master-end module (Sheen)
 - Lock-free, allocation-free audio processing thread
 - FFI wrapper for C++ Airwindows modules via `build.rs`
