@@ -16,6 +16,8 @@ The current build is the **v2.0.0-beta.2** [pre-release](https://github.com/fsec
 
 Every build includes the GUI and both plugin formats (VST3 and CLAP). The Windows and macOS installers copy both formats into the system plugin folders listed below, so they ask for administrator rights.
 
+On Windows, close your DAW before you run the installer. It shows where the plugins will go and then whether it finished. Running a newer installer over an older one replaces it. **To go back to an earlier build,** first uninstall Bus Channel Strip in **Settings → Apps → Installed apps**, then run the older installer.
+
 :::caution[The beta builds are unsigned]
 Code signing is not set up yet, so your operating system will warn you the first time.
 

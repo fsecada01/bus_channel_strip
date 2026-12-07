@@ -11,10 +11,6 @@ ButterComp2 offers four distinct compression models in a single module. Each mod
 
 Select the model from the dropdown at the top of the module panel. The controls below the selector update to match the chosen model.
 
-<Aside type="caution" title="A knob that has no effect yet">
-The Classic card shows an **SC HP** knob. It does not change the sound on that model.
-</Aside>
-
 ---
 
 ## Choosing a Model
@@ -45,6 +41,7 @@ The Classic model is a C++ port of [Chris Johnson's source](https://github.com/a
 | **Compress** | 0.0 – 1.0 | Drives up to 14 dB into the compressor and makes it faster. `0.0` leaves the signal unchanged. |
 | **Output** | 0.0 – 1.0 | Output gain. `0.5` is unity, `1.0` is +6 dB. The compressor makes up much of its own level, so start at `0.5`. |
 | **Dry/Wet** | 0.0 – 1.0 | Parallel blend. `0.0` = fully dry, `1.0` = fully wet. This is the NY parallel blend control. |
+| **SC HP** | 20 – 400 Hz | High-pass on what the detector hears, so low end drives less compression. The audio itself is not filtered. 20 Hz (the default) is off. |
 
 ### Quick-Start Settings
 

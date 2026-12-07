@@ -53,7 +53,7 @@ pub fn get(param_id: &str) -> Option<&'static str> {
         "comp_dry_wet" => Some("Blends compressed (wet) and unprocessed (dry) signal for parallel compression."),
         "comp_adaptive_env_bypass" => Some("No effect. Kept so that saved sessions and automation still load."),
         "comp_model" => Some("Selects the active compressor topology: Classic, Optical, VCA, or 1176-style FET — switches which control surface below is live."),
-        "comp_sc_hp" => Some("Sidechain high-pass corner shared by the Optical, VCA and FET detectors (no effect on Classic); removes low-frequency energy from the gain-reduction trigger so bass doesn't over-pump the compressor. 20 Hz is effectively off."),
+        "comp_sc_hp" => Some("Sidechain high-pass corner shared by all four compressor models; removes low-frequency energy from the gain-reduction trigger so bass doesn't over-pump the compressor. 20 Hz is effectively off."),
         "comp_vca_thresh" => Some("VCA-model threshold, in dB — gain reduction begins once the input exceeds this level."),
         "comp_vca_ratio" => Some("VCA-model compression ratio — how strongly the signal is reduced above threshold."),
         "comp_vca_atk" => Some("VCA-model attack time, in ms — how quickly gain reduction engages once the threshold is crossed."),

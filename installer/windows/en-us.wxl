@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Text for main.wxs. The FatalError strings replace the stock WixUI ones. -->
+<WixLocalization xmlns="http://wixtoolset.org/schemas/v4/wxl" Culture="en-US">
+  <String Id="LocationDlg_Title" Value="[ProductName] Setup" />
+  <String Id="LocationDlgTitle" Value="{\WixUI_Font_Title}Install location" />
+  <String Id="LocationDlgDescription" Value="Where the two plugin formats will be installed." />
+  <String Id="LocationDlgVst3Label" Value="VST3 plugin:" />
+  <String Id="LocationDlgClapLabel" Value="CLAP plugin:" />
+  <String Id="LocationDlgNote" Value="These are the standard Windows plugin folders, which DAWs scan automatically, so they cannot be changed. Close your DAW before you continue." />
+
+  <String Id="FatalErrorDescription1" Value="Setup did not finish. Close your DAW, then run the installer again." />
+  <String Id="FatalErrorDescription2" Value="A log of this attempt was saved to: [MsiLogFileLocation]" />
+</WixLocalization>

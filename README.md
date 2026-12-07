@@ -109,7 +109,7 @@ The seven-slot rack got a ground-up UX overhaul:
 
 ## Coming in v2.0
 
-**Status:** v2.0.0-beta.2 is out. Everything below is implemented except macOS code signing and notarization, which is waiting on certificates. Still open before 2.0.0: signing, listening tests, and checks of the Daylight theme, 150%/200% zoom and long sessions. From beta.2 the window resizes freely, separately from the zoom levels (75% to 200%), and saturation oversampling is adaptive (4x below 88 kHz, 2x from 88.2 kHz up).
+**Status:** v2.0.0-beta.2 is out. Everything below is implemented except macOS code signing and notarization, which is waiting on certificates, and the ButterComp2 adaptive envelope, which was removed again in beta.2. Still open before 2.0.0: signing, listening tests, and checks of the Daylight theme, 150%/200% zoom and long sessions. From beta.2 the window resizes freely, separately from the zoom levels (75% to 200%), and saturation oversampling is adaptive (4x below 88 kHz, 2x from 88.2 kHz up).
 
 Theme: **"Stop sounding digital."** A perceived-quality release targeting the four artifacts that read as "digital" to a trained ear — top-octave aliasing, midrange phase smear, lifeless memoryless saturation, and overly-precise stereo imaging. ~3-month scope. Full requirements in [`docs/V2_ROADMAP.md`](docs/V2_ROADMAP.md).
 

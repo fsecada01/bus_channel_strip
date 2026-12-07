@@ -94,7 +94,7 @@ Compressor with four selectable models. **Classic** is the Airwindows ButterComp
 |---------------|-----|-------|---------|------|-------|
 | Comp Bypass | `comp_bypass` | on/off | on | — | Bypasses compressor module |
 | Model | `comp_model` | enum | Classic | — | Selects the active compressor. Variants: `Classic`, `Optical`, `VCA`, `1176 FET`. Classic uses the Classic controls, Optical the Optical controls, VCA the VCA controls and 1176 FET the FET controls |
-| SC HP | `comp_sc_hp` | 20–400 | 20 | Hz | Sidechain high-pass corner for the detector, used by the Optical, VCA and 1176 FET models. 20 Hz = effectively off. Skewed range (skew factor -1.5) |
+| SC HP | `comp_sc_hp` | 20–400 | 20 | Hz | Sidechain high-pass corner for the detector, used by all four models (Classic, VCA, Optical and 1176 FET). 20 Hz = effectively off. Skewed range (skew factor -1.5) |
 | Comp Mix | `comp_dry_wet` | 0–1 | 1 | — | All models. Dry/wet blend. 1.0 = fully compressed |
 
 ### Classic model controls

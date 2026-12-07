@@ -313,6 +313,10 @@ jobs:
         if: matrix.target == 'x86_64-pc-windows-msvc'
         run: dotnet tool install --global wix --version 5.0.2 --add-source https://api.nuget.org/v3/index.json --ignore-failed-sources
 
+      - name: Add WiX UI extension (installer screens)
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        run: wix extension add -g WixToolset.UI.wixext/5.0.2
+
       - name: Build Windows MSI installer
         if: matrix.target == 'x86_64-pc-windows-msvc'
         shell: bash
@@ -321,6 +325,9 @@ jobs:
             -d BundleDir="${{ github.workspace }}\target\bundled" \
             -d ProductVersion="${{ steps.version.outputs.numeric_version }}" \
             -arch x64 \
+            -ext WixToolset.UI.wixext \
+            -culture en-US \
+            -loc installer/windows/en-us.wxl \
             -o target/bundled/Bus-Channel-Strip-windows.msi
           wix msi validate target/bundled/Bus-Channel-Strip-windows.msi
 
