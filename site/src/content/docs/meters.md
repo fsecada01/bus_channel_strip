@@ -49,6 +49,7 @@ Under each meter on a card is a horizontal fader: `IN` sets the gain going into 
 - Double-click a value to type it. Hold **Shift** while dragging for fine steps.
 - **`LINK`** takes the input gain back off after the module, so pushing a module harder with `IN` does not simply play louder. It cancels the gain you added; it does not match loudness, because the module's own gain still counts.
 - A bypassed module passes the signal at unity, whatever its trims say.
+- With **Auto Gain** on, the output is levelled back after the slot modules, so a slot module's trims are cancelled and do nothing audible. Sheen's trims are not.
 
 The trims are the [module trim parameters](/bus_channel_strip/parameters/#module-trims), so they save with the session and can be automated.
 
