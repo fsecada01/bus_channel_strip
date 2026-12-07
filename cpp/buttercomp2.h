@@ -22,6 +22,12 @@ void buttercomp2_set_compress(ButterComp2State* state, double compress);
 void buttercomp2_set_output(ButterComp2State* state, double output);
 void buttercomp2_set_dry_wet(ButterComp2State* state, double dry_wet);
 
+// High-pass what the detector hears, as a biquad with a0 = 1. The audio is not filtered.
+// Pass enabled = 0 to let the detector hear everything.
+void buttercomp2_set_sidechain_hp(ButterComp2State* state, int enabled,
+                                  double b0, double b1, double b2,
+                                  double a1, double a2);
+
 // Take the next block's parameters at once instead of ramping to them (call after
 // the compressor sat a block out).
 void buttercomp2_snap_parameters(ButterComp2State* state);

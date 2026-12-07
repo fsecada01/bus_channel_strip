@@ -10,6 +10,7 @@
 //! Interaction mirrors the stock `ParamSlider` where it can:
 //! - vertical drag changes the value (up = more); Shift while dragging is 10x finer
 //! - double click, right click or Ctrl+click reset to the default
+//! - double click on the value read-out types a new value (see [`crate::value_entry`])
 //! - scroll wheel steps the value (Shift = finer steps)
 //! - every change is wrapped in begin/end gestures so hosts record automation correctly
 
@@ -18,12 +19,17 @@ use vizia_plug::vizia::prelude::*;
 use vizia_plug::widgets::param_base::ParamWidgetBase;
 use vizia_plug::widgets::util::ModifiersExt;
 
+use crate::value_entry::ValueEntry;
+
 /// Pointer sweep either side of straight up. Must match `SWEEP_DEG` in the Blender script,
 /// which prints the tick ring for the same arc.
 const SWEEP_DEG: f32 = 135.0;
 
 /// Drag distance (css pixels) that covers the whole range.
 const DRAG_RANGE_PX: f32 = 160.0;
+
+/// A precise knob, as in a module's own view, takes this many times the distance.
+const PRECISE_DRAG: f32 = 2.0;
 
 /// Fine (Shift) drags move this fraction of a normal drag.
 const GRANULAR_DRAG_MULTIPLIER: f32 = 0.1;
@@ -117,6 +123,8 @@ pub struct ParamKnob {
     /// Shift state at the previous move; a change re-anchors the drag so it never jumps.
     last_granular: bool,
     scrolled_lines: f32,
+    /// Drag distance (css pixels) that covers the whole range.
+    drag_range_px: f32,
 }
 
 impl ParamKnob {
@@ -128,7 +136,6 @@ impl ParamKnob {
     {
         let param_base = ParamWidgetBase::new(cx, param);
         let unmodulated = param_base.unmodulated_signal(cx);
-        let param_ptr = param_base.param_ptr();
 
         Self {
             param_base,
@@ -136,15 +143,10 @@ impl ParamKnob {
             drag_start: None,
             last_granular: false,
             scrolled_lines: 0.0,
+            drag_range_px: DRAG_RANGE_PX,
         }
         .build(cx, move |cx| {
             let angle = Memo::new(move |_| Angle::Deg(pointer_angle_deg(unmodulated.get())));
-            // SAFETY: `param_ptr` comes from a live `&impl Param` at construction and the
-            // parameter outlives the editor, same contract as the stock widgets.
-            let display = Memo::new(move |_| unsafe {
-                param_ptr.normalized_value_to_string(unmodulated.get(), true)
-            });
-
             // Face and pointer share one stack so the pointer overlays the face exactly.
             let stack = ZStack::new(cx, |cx| {
                 Element::new(cx)
@@ -166,10 +168,7 @@ impl ParamKnob {
             if let Some(class) = kind.scale_class() {
                 stack.class(class);
             }
-            Label::new(cx, display)
-                .class("knob-value")
-                .hoverable(false)
-                .width(Stretch(1.0));
+            ValueEntry::new(cx, param);
         })
     }
 
@@ -180,7 +179,7 @@ impl ParamKnob {
         } else {
             1.0
         };
-        let delta = (start.y - y) / (DRAG_RANGE_PX * cx.scale_factor()) * multiplier;
+        let delta = (start.y - y) / (self.drag_range_px * cx.scale_factor()) * multiplier;
         self.param_base
             .set_normalized_value(cx, (start.value + delta).clamp(0.0, 1.0));
     }
@@ -190,6 +189,17 @@ impl ParamKnob {
         self.param_base
             .set_normalized_value(cx, self.param_base.default_normalized_value());
         self.param_base.end_set_parameter(cx);
+    }
+}
+
+/// Makes a knob take twice the drag distance, for finer settings.
+pub trait Precise {
+    fn precise(self) -> Self;
+}
+
+impl Precise for Handle<'_, ParamKnob> {
+    fn precise(self) -> Self {
+        self.modify(|knob| knob.drag_range_px = DRAG_RANGE_PX * PRECISE_DRAG)
     }
 }
 

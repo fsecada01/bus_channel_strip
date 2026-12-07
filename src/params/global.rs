@@ -62,6 +62,22 @@ impl Default for GlobalParams {
     }
 }
 
+/// The per-module trim IDs: input, output, link.
+const TRIM_IDS: [[&str; 3]; super::TRIMMED] = [
+    ["api5500_trim_in", "api5500_trim_out", "api5500_trim_link"],
+    ["comp_trim_in", "comp_trim_out", "comp_trim_link"],
+    ["pultec_trim_in", "pultec_trim_out", "pultec_trim_link"],
+    ["dyneq_trim_in", "dyneq_trim_out", "dyneq_trim_link"],
+    [
+        "transformer_trim_in",
+        "transformer_trim_out",
+        "transformer_trim_link",
+    ],
+    ["punch_trim_in", "punch_trim_out", "punch_trim_link"],
+    ["haas_trim_in", "haas_trim_out", "haas_trim_link"],
+    ["sheen_trim_in", "sheen_trim_out", "sheen_trim_link"],
+];
+
 /// Fill in parameters that did not exist when a state or preset was saved, where keeping
 /// whatever is dialed in would change how it sounds: loading leaves missing IDs alone.
 pub fn add_missing_params(params: &mut BTreeMap<String, ParamValue>) {
@@ -71,11 +87,47 @@ pub fn add_missing_params(params: &mut BTreeMap<String, ParamValue>) {
         // Linear gain: 0 dB.
         params.insert("input_gain".to_string(), ParamValue::F32(1.0));
     }
+    for [input, output, link] in TRIM_IDS {
+        let neutral = [
+            (input, ParamValue::F32(0.0)),
+            (output, ParamValue::F32(0.0)),
+            (link, ParamValue::Bool(true)),
+        ];
+        for (id, value) in neutral {
+            if !params.contains_key(id) {
+                params.insert(id.to_string(), value);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The IDs filled into old states must be the ones the trims are saved under.
+    #[test]
+    fn trim_ids_match_the_parameters_and_fill_in_neutral() {
+        let params = super::super::BusChannelStripParams::default();
+        let mut declared: Vec<String> = params
+            .param_map()
+            .into_iter()
+            .map(|(id, _, _)| id)
+            .filter(|id| id.contains("_trim_"))
+            .collect();
+        let mut filled: Vec<String> = TRIM_IDS.iter().flatten().map(|id| id.to_string()).collect();
+        declared.sort();
+        filled.sort();
+        assert_eq!(declared, filled);
+
+        let mut state = BTreeMap::new();
+        add_missing_params(&mut state);
+        for [input, output, link] in TRIM_IDS {
+            assert!(matches!(state[input], ParamValue::F32(v) if v == 0.0));
+            assert!(matches!(state[output], ParamValue::F32(v) if v == 0.0));
+            assert!(matches!(state[link], ParamValue::Bool(true)));
+        }
+    }
 
     /// The editor compares the loaded preset with the live parameters by count and value, so
     /// an old preset needs the new IDs filled in or it reads as modified.
@@ -83,7 +135,7 @@ mod tests {
     fn missing_input_gain_is_filled_at_unity_and_a_saved_one_is_kept() {
         let mut params = BTreeMap::new();
         add_missing_params(&mut params);
-        assert_eq!(params.len(), 1);
+        assert_eq!(params.len(), 1 + 3 * super::super::TRIMMED);
         assert!(matches!(
             params.get("input_gain"),
             Some(ParamValue::F32(v)) if *v == 1.0

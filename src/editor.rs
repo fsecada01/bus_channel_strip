@@ -15,13 +15,15 @@ use vizia_plug::vizia::vg;
 use vizia_plug::widgets::{ParamButton, ParamButtonExt, RawParamEvent};
 use vizia_plug::{create_vizia_editor, ViziaState, ViziaTheming};
 
+mod module_view;
+mod trim;
+
 use crate::analyzer::SpectrumGraph;
 use crate::components::{self, ModuleTheme};
 use crate::eq_curve::EqCurve;
-use crate::graph_popover::{GraphFeed, GraphPanel};
 use crate::host_resize::{HostResizable, SavedSize, WindowSettings};
 use crate::icons::{Icon, IconKind};
-use crate::level_meter::{CardMeter, StripMeter};
+use crate::level_meter::StripMeter;
 use crate::metering::{self, MeterScale, Meters, Taps, SHEEN_CODE, TAP_NONE};
 use crate::presets::{self, Preset};
 use crate::spectral;
@@ -58,22 +60,20 @@ pub enum AppEvent {
     /// Emitted from a slot's `on_drop` callback. `position` is computed
     /// from cursor X within the target slot's bounds at release time.
     /// Handler resolves the actual reorder against `drag_source`.
-    DropOnSlot {
-        target: usize,
-        position: DropPos,
-    },
+    DropOnSlot { target: usize, position: DropPos },
     /// Cancel any in-flight drag without committing. Wired to Esc and to
     /// a defensive `MouseLeave` on the chassis root (vizia#407 / baseview
     /// stuck-capture mitigation).
     DragCancel,
+    /// The left button went up on a view that was being dragged. Ends a drag that no drop
+    /// target picked up (one that stopped right after passing the drag distance has none),
+    /// once any real drop has been handled.
+    DragReleased,
     /// Live cursor-over-target update emitted from each slot's `on_mouse_move`
     /// while a drag is in flight. Drives the directional drop indicator
     /// (left bar / full ring / right bar) and lets the user see the resolved
     /// drop intent before releasing.
-    DragHover {
-        target: usize,
-        position: DropPos,
-    },
+    DragHover { target: usize, position: DropPos },
     /// Assign a specific ModuleType to a slot. Used by the library picker
     /// (Empty slot → fill with chosen module) and the eject action
     /// (filled slot → ModuleType::Empty).
@@ -94,20 +94,15 @@ pub enum AppEvent {
     OpenDynEq,
     /// Return from DynEQ back view to the strip front view.
     CloseDynEq,
-    /// A card's GRAPH button: open that module's popover, or close it if it is the one open.
-    ToggleGraph(GraphPanel),
-    CloseGraph,
-    /// Any mouse press, physical px. Closes the popover when it lands on another card.
-    PointerPressed {
-        x: f32,
-        y: f32,
-        scale: f32,
-    },
-    /// Where the rack currently sits, physical px.
-    RackMoved(BoundingBox),
     /// Open the Sheen back view (brass-plate click). Mutually exclusive
     /// with `OpenDynEq` — opening one closes the other.
     OpenSheen,
+    /// Show a module's detailed view in place of the rack (name plate click).
+    OpenModule(ModuleType),
+    /// Return from a module's detailed view to the rack.
+    CloseModule,
+    /// Switch a module's trim faders between ±12 and ±24 dB.
+    ToggleTrimRange(usize),
     /// Return from Sheen back view to the strip front view.
     CloseSheen,
     /// Restore every Sheen parameter to its factory default. Wired to the
@@ -125,9 +120,7 @@ pub enum AppEvent {
     RequestAnalysis,
     /// Apply one band's analysis suggestion (0–3) to that DynEQ band.
     #[cfg(feature = "dynamic_eq")]
-    ApplySuggestion {
-        band: usize,
-    },
+    ApplySuggestion { band: usize },
     /// Apply every available analysis suggestion.
     #[cfg(feature = "dynamic_eq")]
     ApplyAllSuggestions,
@@ -185,9 +178,7 @@ pub struct Data {
     /// Mutually exclusive with `dyneq_open` — handlers for either Open*
     /// event clear the other so the model never has two back views true.
     pub sheen_open: Signal<bool>,
-    /// The open graph popover, if any.
-    pub graph: Signal<Option<GraphPanel>>,
-    /// Taps feeding the popover; the audio thread reads which module is selected.
+    /// Taps feeding the graphs; the audio thread reads which module is selected.
     pub taps: Arc<Taps>,
     /// Levels from the audio thread.
     pub meters: Arc<Meters>,
@@ -195,10 +186,6 @@ pub struct Data {
     pub aids: Signal<u32>,
     /// The saved `metering::MeterScale` code, mirrored for the header button.
     pub meter_scale: Signal<u8>,
-    /// The rack's bounds, physical px.
-    pub rack_bounds: BoundingBox,
-    /// `rack_bounds` when the open graph was placed.
-    graph_rack: BoundingBox,
     /// GUI-only expand state for each of the 4 DynEQ bands. Never accessed from audio thread.
     pub dyneq_band_expand: Arc<[AtomicBool; 4]>,
     /// Incremented on every ToggleDynEQBand — used as a Memo dependency to trigger .display() re-evaluation.
@@ -232,6 +219,13 @@ pub struct Data {
     /// per-module hide flag. Set only via keyboard `1..7`; click-to-focus
     /// was removed when the slot body became the drag source.
     pub focused_slot: Signal<Option<usize>>,
+    /// The module whose detailed view is open (`module_type_to_usize`), `Empty` for the rack. Not
+    /// saved. Mutually exclusive with the Dynamic EQ and Sheen views.
+    pub module_view: Signal<usize>,
+    /// The saved trim fader ranges, mirrored for the widgets: one bit per module code.
+    trim_wide: Signal<u32>,
+    /// The sample rate the audio thread is running at.
+    sample_rate: Arc<spectral::LevelMeterData>,
     /// Host callback surface. `AppEvent::SetZoom` uses this to ask the host
     /// to actually resize the plugin window once the new size has been
     /// written into `window` (see `GuiContext::request_resize`).
@@ -336,17 +330,17 @@ impl Model for Data {
         // MouseLeave at chassis root — defensive cancel for vizia#407
         //             baseview stuck-capture footgun (see synthesis report)
         //
-        // No MouseUp listener: vizia's on_drop fires on the actually-hovered
-        // target, so the hand-rolled state machine is gone.
+        // A drop is handled by vizia's on_drop on the actually-hovered target. A drag that
+        // never got one is ended by `end_drag_on_release`.
         event.map(|win: &WindowEvent, _| match win {
             WindowEvent::KeyDown(code, _) => match code {
                 Code::Escape => {
-                    self.set_graph(None);
                     self.focused_slot.set(None);
                     self.drag_source.set(None);
                     self.drop_target.set(None);
                     // Esc also closes any open back view so users have a
                     // single universal "get me back to the strip" key.
+                    self.close_module();
                     self.dyneq_open.set(false);
                     self.sheen_open.set(false);
                 }
@@ -359,6 +353,13 @@ impl Model for Data {
                 Code::Digit7 => self.focus_if_real(6),
                 _ => {}
             },
+            WindowEvent::MouseDown(MouseButton::Left) => {
+                // Vizia starts a drag at this distance, in physical pixels; it follows the
+                // window's scale, so the click test (`clicked_in_place`) and the drag agree.
+                cx.emit(EnvironmentEvent::SetDragDistance(drag_distance(
+                    cx.scale_factor(),
+                )));
+            }
             WindowEvent::MouseLeave => {
                 // Cursor left the editor window. If a drag was in flight,
                 // the OS may not deliver MouseUp back to us — drop the
@@ -387,14 +388,7 @@ impl Model for Data {
             // `params` itself is a plain `Arc`, not a tracked Signal.
             if matches!(e, RawParamEvent::ParametersChanged) {
                 self.params_gen.update(|g| *g = g.wrapping_add(1));
-                // The graph's module may have moved, been hidden or left the rack.
-                let gone = self.graph.get().is_some_and(|g| {
-                    slot_module_type(&self.params, g.slot) != g.module
-                        || is_module_hidden(&self.params, g.module)
-                });
-                if gone {
-                    self.set_graph(None);
-                }
+                self.close_removed_module();
                 self.sync_view_switches();
                 // A state load can bring another zoom: keep the buttons and CSS with it.
                 let level = crate::window_sizing::zoom_level_for_scale_factor(self.window.zoom());
@@ -405,38 +399,11 @@ impl Model for Data {
         });
 
         event.map(|e: &AppEvent, _| match e {
-            AppEvent::ToggleGraph(panel) => {
-                if metering::ears_only(self.aids.get()) {
-                    return;
-                }
-                let open = self.graph.get().is_some_and(|g| g.module == panel.module);
-                self.set_graph((!open).then_some(*panel));
-            }
-            AppEvent::CloseGraph => self.set_graph(None),
-            AppEvent::PointerPressed { x, y, scale } => {
-                let left = self
-                    .graph
-                    .get()
-                    .is_some_and(|g| g.is_left_by_press(*x, *y, self.rack_bounds, *scale));
-                if left {
-                    self.set_graph(None);
-                }
-            }
-            AppEvent::RackMoved(bounds) => {
-                self.rack_bounds = *bounds;
-                // A resized window leaves the popover behind.
-                if crate::graph_popover::rack_resized(self.graph_rack, *bounds) {
-                    self.set_graph(None);
-                }
-            }
             AppEvent::ToggleMeters(code) => {
                 self.set_aids(metering::toggle_meters(self.aids.get(), *code));
             }
             AppEvent::ToggleEarsOnly => {
                 self.set_aids(self.aids.get() ^ metering::EARS_ONLY);
-                if metering::ears_only(self.aids.get()) {
-                    self.set_graph(None);
-                }
             }
             AppEvent::CycleMeterScale => {
                 let next = MeterScale::from_code(self.meter_scale.get()).next();
@@ -445,8 +412,18 @@ impl Model for Data {
                     .store(next.code(), Ordering::Relaxed);
                 self.meter_scale.set(next.code());
             }
+            AppEvent::OpenModule(mt) => self.open_module(*mt),
+
+            AppEvent::CloseModule => self.close_module(),
+
+            AppEvent::ToggleTrimRange(code) => {
+                let wide = self.trim_wide.get() ^ (1 << *code);
+                self.params.trim_wide.store(wide, Ordering::Relaxed);
+                self.trim_wide.set(wide);
+            }
+
             AppEvent::OpenDynEq => {
-                self.set_graph(None);
+                self.close_module();
                 self.dyneq_open.set(true);
                 // Mutual exclusion with Sheen back view.
                 self.sheen_open.set(false);
@@ -455,7 +432,7 @@ impl Model for Data {
                 self.dyneq_open.set(false);
             }
             AppEvent::OpenSheen => {
-                self.set_graph(None);
+                self.close_module();
                 self.sheen_open.set(true);
                 // Mutual exclusion with DynEQ back view.
                 self.dyneq_open.set(false);
@@ -506,7 +483,6 @@ impl Model for Data {
             }
 
             AppEvent::SetZoom(level) => {
-                self.set_graph(None);
                 // Real, live host-window resize (issue #20). Three steps,
                 // per vizia#701 + vizia-plug#21:
                 //   1. Write the new scale into the window's `ViziaState` (a
@@ -559,7 +535,6 @@ impl Model for Data {
             AppEvent::ApplyAllSuggestions => self.apply_suggestions(cx, 0b1111),
 
             AppEvent::AddOrFocusModule(mt) => {
-                self.set_graph(None);
                 if let Some(slot) = slot_containing(&self.params, *mt) {
                     // Module is already in the rack — focus that slot.
                     self.focused_slot.set(Some(slot));
@@ -580,7 +555,7 @@ impl Model for Data {
             }
 
             AppEvent::ClearFocus => {
-                self.set_graph(None);
+                self.close_module();
                 self.focused_slot.set(None);
                 self.drag_source.set(None);
                 self.drop_target.set(None);
@@ -589,7 +564,6 @@ impl Model for Data {
             }
 
             AppEvent::LoadChain(idx) => {
-                self.set_graph(None);
                 if let Some(preset) = CHAIN_PRESETS.get(*idx) {
                     // Write all seven slots in one batch so the host sees a
                     // coherent state change. Bypasses are intentionally not
@@ -611,7 +585,6 @@ impl Model for Data {
             }
 
             AppEvent::SetSlotModule(slot, mt) => {
-                self.set_graph(None);
                 // Direct param write — bypasses the swap logic so a slot can
                 // become Empty (eject) or be filled from the library picker
                 // without disturbing other slots. The audio dispatcher's
@@ -629,7 +602,6 @@ impl Model for Data {
             }
 
             AppEvent::DragStarted(idx) => {
-                self.set_graph(None);
                 self.drag_source.set(Some(*idx));
                 self.drop_target.set(None);
             }
@@ -637,6 +609,15 @@ impl Model for Data {
             AppEvent::DragCancel => {
                 self.drag_source.set(None);
                 self.drop_target.set(None);
+            }
+
+            AppEvent::DragReleased => {
+                // A drop is queued ahead of this event and, in turn, queues `DropOnSlot`, so
+                // the cancel goes in behind it rather than being applied here.
+                if self.drag_source.get().is_some() {
+                    cx.emit(AppEvent::DragCancel);
+                    cx.emit(WindowEvent::SetCursor(CursorIcon::Default));
+                }
             }
 
             AppEvent::DragHover { target, position } => {
@@ -725,9 +706,10 @@ impl Data {
         let switches = self.params.aids.load(Ordering::Relaxed);
         if self.aids.get() != switches {
             self.aids.set(switches);
-            if metering::ears_only(switches) {
-                self.set_graph(None);
-            }
+        }
+        let wide = self.params.trim_wide.load(Ordering::Relaxed);
+        if self.trim_wide.get() != wide {
+            self.trim_wide.set(wide);
         }
         let scale = self.params.meter_scale.load(Ordering::Relaxed);
         if self.meter_scale.get() != scale {
@@ -735,15 +717,37 @@ impl Data {
         }
     }
 
-    /// Opens, moves or closes the graph popover and points the audio taps at its module.
-    fn set_graph(&mut self, panel: Option<GraphPanel>) {
-        if self.graph.get() == panel {
+    /// Shows the detailed view of `module` and points the audio taps at it. The Dynamic EQ has
+    /// its own view.
+    fn open_module(&mut self, module: ModuleType) {
+        if module == ModuleType::Empty {
             return;
         }
-        self.taps
-            .select(panel.map_or(TAP_NONE, |p| crate::module_type_index(p.module) as u8));
-        self.graph_rack = self.rack_bounds;
-        self.graph.set(panel);
+        self.close_module();
+        self.sheen_open.set(false);
+        let is_dyneq = module == ModuleType::DynamicEQ;
+        self.dyneq_open.set(is_dyneq);
+        if !is_dyneq {
+            self.module_view.set(module_type_to_usize(module));
+            self.taps.select(crate::module_type_index(module) as u8);
+        }
+    }
+
+    /// Back to the rack from a module's detailed view, if one is open.
+    fn close_module(&mut self) {
+        if usize_to_module_type(self.module_view.get()) != ModuleType::Empty {
+            self.module_view
+                .set(module_type_to_usize(ModuleType::Empty));
+            self.taps.select(TAP_NONE);
+        }
+    }
+
+    /// Goes back to the rack if the module whose view is open has left it.
+    fn close_removed_module(&mut self) {
+        let open = usize_to_module_type(self.module_view.get());
+        if open != ModuleType::Empty && slot_containing(&self.params, open).is_none() {
+            self.close_module();
+        }
     }
 
     /// Focus a slot ONLY if it holds a real module. Empty slots silently
@@ -752,7 +756,7 @@ impl Data {
     /// to inspect.
     fn focus_if_real(&mut self, idx: usize) {
         if slot_module_type(&self.params, idx) != ModuleType::Empty {
-            self.set_graph(None);
+            self.close_module();
             self.focused_slot.set(Some(idx));
             self.drag_source.set(None);
             self.drop_target.set(None);
@@ -1082,14 +1086,6 @@ fn module_type_to_theme(mt: ModuleType) -> ModuleTheme {
     }
 }
 
-fn event_is_press(event: &mut Event) -> bool {
-    let mut pressed = false;
-    event.map(|window_event: &WindowEvent, _| {
-        pressed = matches!(window_event, WindowEvent::MouseDown(_));
-    });
-    pressed
-}
-
 fn module_type_name(mt: ModuleType) -> &'static str {
     match mt {
         ModuleType::Api5500EQ => "API 550A",
@@ -1379,8 +1375,7 @@ pub(crate) fn create(
     };
     let window_for_data = window.clone();
     create_vizia_editor(editor_state, ViziaTheming::Custom, move |cx, gui_cx| {
-        // Runs each time the window opens: a popover left open last time is gone now, and so are
-        // old meter readings.
+        // Runs each time the window opens: no graph is on screen yet, and old meter readings go.
         taps.select(TAP_NONE);
         meters.clear();
 
@@ -1413,13 +1408,10 @@ pub(crate) fn create(
             cursor_y: Signal::new(0.0),
             dyneq_open: Signal::new(false),
             sheen_open: Signal::new(false),
-            graph: Signal::new(None),
             taps: taps.clone(),
             meters: meters.clone(),
             aids: Signal::new(params.aids.load(Ordering::Relaxed)),
             meter_scale: Signal::new(params.meter_scale.load(Ordering::Relaxed)),
-            rack_bounds: BoundingBox::default(),
-            graph_rack: BoundingBox::default(),
             dyneq_band_expand: Arc::new([
                 AtomicBool::new(false),
                 AtomicBool::new(false),
@@ -1437,6 +1429,9 @@ pub(crate) fn create(
             window: window_for_data.clone(),
             daylight_theme: Signal::new(params.theme_daylight.load(Ordering::Relaxed)),
             focused_slot: Signal::new(None),
+            module_view: Signal::new(module_type_to_usize(ModuleType::Empty)),
+            trim_wide: Signal::new(params.trim_wide.load(Ordering::Relaxed)),
+            sample_rate: spectrum_sample_rate.clone(),
             gui_context: gui_cx,
             factory_presets: Arc::new(presets::factory_presets()),
             user_presets: Signal::new({
@@ -1449,16 +1444,6 @@ pub(crate) fn create(
             preset_save_name: Signal::new(String::new()),
         }
         .build(cx);
-
-        // Sees every press without consuming it, so knobs and drag-and-drop work as before.
-        cx.add_global_listener(|cx, event| {
-            let pressed = event_is_press(event);
-            if pressed {
-                let (x, y) = (cx.mouse().cursor_x, cx.mouse().cursor_y);
-                let scale = cx.scale_factor();
-                cx.emit(AppEvent::PointerPressed { x, y, scale });
-            }
-        });
 
         let initial_scale = window_for_data.zoom();
 
@@ -1582,6 +1567,7 @@ pub(crate) fn create(
             // otherwise the first empty slot. Clicking an in-rack row
             // focuses that slot.
             let dyneq_open_signal = cx.data::<Data>().dyneq_open;
+            let module_view_signal = cx.data::<Data>().module_view;
             let sheen_open_signal = cx.data::<Data>().sheen_open;
             HStack::new(cx, |cx| {
                 build_library_sidebar(cx);
@@ -1597,12 +1583,6 @@ pub(crate) fn create(
                         })
                         .class("lunchbox-slots")
                         .layout_type(LayoutType::Row)
-                        // The popover does not follow its card, so a scroll closes it.
-                        .on_geo_changed(|cx, geo| {
-                            if geo.intersects(GeoChanged::POSX_CHANGED | GeoChanged::POSY_CHANGED) {
-                                cx.emit(AppEvent::CloseGraph);
-                            }
-                        })
                         // As tall as the tallest card needs, and never shorter than the rack,
                         // so the ScrollView sees what a short window leaves below.
                         .height(Auto)
@@ -1616,10 +1596,6 @@ pub(crate) fn create(
                     .class("strip-scroll")
                     .height(Stretch(1.0))
                     .width(Stretch(1.0));
-                })
-                .on_geo_changed(|cx, _| {
-                    let bounds = cx.bounds();
-                    cx.emit(AppEvent::RackMoved(bounds));
                 });
 
                 build_gain_strip(cx, "OUT", true, |p| &p.global.gain);
@@ -1635,15 +1611,12 @@ pub(crate) fn create(
             // is open. `OrLens` short-circuits — no need for nested
             // Bindings or a derived state field.
             .display({
-                Memo::<bool>::new(move |_| dyneq_open_signal.get() || sheen_open_signal.get()).map(
-                    |open| {
-                        if *open {
-                            Display::None
-                        } else {
-                            Display::Flex
-                        }
-                    },
-                )
+                Memo::<bool>::new(move |_| {
+                    module_view_signal.get() != module_type_to_usize(ModuleType::Empty)
+                        || dyneq_open_signal.get()
+                        || sheen_open_signal.get()
+                })
+                .map(|open| if *open { Display::None } else { Display::Flex })
             });
 
             // ── DynEQ back view ─────────────────────────────────────────────
@@ -1658,6 +1631,7 @@ pub(crate) fn create(
             // ── Sheen back view ─────────────────────────────────────────────
             // Pinned master-end polish coat. Brass plate in the chassis
             // header opens this; mutually exclusive with the DynEQ back view.
+            module_view::build_module_view(cx);
             build_sheen_back_view(cx, spectrum_sample_rate.clone());
 
             {
@@ -1668,35 +1642,9 @@ pub(crate) fn create(
                     if sheen_open.get() {
                         taps.select(SHEEN_CODE as u8);
                     } else {
-                        // Also runs when a closed view is closed again, with a graph open.
+                        // Also runs when a closed view is closed again, with a module view open.
                         taps.release(SHEEN_CODE as u8);
                     }
-                });
-            }
-
-            {
-                let graph_signal = cx.data::<Data>().graph;
-                let taps = cx.data::<Data>().taps.clone();
-                let meters = cx.data::<Data>().meters.clone();
-                let sample_rate = spectrum_sample_rate.clone();
-                Binding::new(cx, graph_signal, move |cx| {
-                    let Some(panel) = graph_signal.get() else {
-                        return;
-                    };
-                    let params = cx.data::<Data>().params.clone();
-                    let feed = GraphFeed {
-                        params,
-                        taps: taps.clone(),
-                        meters: meters.clone(),
-                        sample_rate: sample_rate.clone(),
-                    };
-                    crate::graph_popover::build(
-                        cx,
-                        panel,
-                        module_type_name(panel.module),
-                        feed,
-                        |cx| cx.emit(AppEvent::CloseGraph),
-                    );
                 });
             }
 
@@ -2390,7 +2338,6 @@ fn create_dynamic_module_slot(cx: &mut Context, slot_idx: usize) {
 /// the cursor leaves this view with LMB held; `on_drop` fires on a sibling
 /// when MouseUp lands there with active `drop_data`.
 fn build_full_slot(cx: &mut Context, slot_idx: usize, mt: ModuleType, theme: ModuleTheme) {
-    let focused_slot_signal = cx.data::<Data>().focused_slot;
     let drag_source_signal = cx.data::<Data>().drag_source;
     let drop_target_signal = cx.data::<Data>().drop_target;
     let zoom_level_signal = cx.data::<Data>().zoom_level;
@@ -2403,37 +2350,7 @@ fn build_full_slot(cx: &mut Context, slot_idx: usize, mt: ModuleType, theme: Mod
     let optical_look = model_look(MODEL_OPTICAL);
     let vca_look = model_look(MODEL_VCA);
     VStack::new(cx, |cx| {
-        // ── Module header (name + eject + hide + LED) ────────────────
-        HStack::new(cx, |cx| {
-            VStack::new(cx, |cx| {
-                let name = Label::new(cx, module_type_name(mt)).class("module-name");
-                // ButterComp2's name colour comes from CSS so the light Optical plate can
-                // override it; an inline colour would always win.
-                if mt != ModuleType::ButterComp2 {
-                    name.color(theme.accent_color());
-                }
-                Label::new(cx, module_type_subtitle(mt)).class("module-type");
-            })
-            .class("module-name-target")
-            .toggle_class(
-                "module-name-target-focused",
-                focused_slot_signal.map(move |fs| *fs == Some(slot_idx)),
-            )
-            .height(Auto)
-            .width(Stretch(1.0));
-
-            if mt != ModuleType::Empty {
-                build_eject_button(cx, slot_idx);
-            }
-            build_hide_button_for_type(cx, mt);
-            build_led_indicator_for_type(cx, mt);
-        })
-        .class("module-header")
-        .top(Pixels(0.0))
-        .bottom(Pixels(0.0))
-        .height(Auto)
-        .width(Stretch(1.0))
-        .gap(Pixels(6.0));
+        build_card_header(cx, slot_idx, mt, theme);
 
         HStack::new(cx, |cx| {
             VStack::new(cx, |cx| build_bypass_button_for_type(cx, mt))
@@ -2442,18 +2359,13 @@ fn build_full_slot(cx: &mut Context, slot_idx: usize, mt: ModuleType, theme: Mod
             // Dynamic EQ has neither: its meters and spectrum are on its back view.
             if !matches!(mt, ModuleType::Empty | ModuleType::DynamicEQ) {
                 build_meters_button(cx, crate::module_type_index(mt));
-                build_graph_button(cx, slot_idx, mt, theme.accent_color());
             }
         })
         .height(Auto)
         .width(Stretch(1.0))
         .gap(Pixels(4.0));
-        if !matches!(mt, ModuleType::Empty | ModuleType::DynamicEQ) {
-            let code = crate::module_type_index(mt);
-            let meters = cx.data::<Data>().meters.clone();
-            meter_aid(cx, code, move |cx| {
-                CardMeter::new(cx, meters, code);
-            });
+        if mt != ModuleType::Empty {
+            trim::build_trims(cx, crate::module_type_index(mt), theme.accent_color());
         }
         build_controls_for_type(cx, mt, slot_idx);
     })
@@ -2499,6 +2411,7 @@ fn build_full_slot(cx: &mut Context, slot_idx: usize, mt: ModuleType, theme: Mod
         ex.emit(AppEvent::DragStarted(slot_idx));
         ex.emit(WindowEvent::SetCursor(CursorIcon::Grabbing));
     })
+    .on_mouse_up(end_drag_on_release)
     // Per-slot live cursor track. Fires while the cursor is inside this
     // slot's bounds, including during a drag. We compute DropPos from
     // window-x relative to slot bounds and emit DragHover; the model
@@ -2533,41 +2446,133 @@ fn build_full_slot(cx: &mut Context, slot_idx: usize, mt: ModuleType, theme: Mod
     .padding(Pixels(12.0));
 }
 
+/// The card's remove, hide and status controls, and under them the module's name plate.
+fn build_card_header(cx: &mut Context, slot_idx: usize, mt: ModuleType, theme: ModuleTheme) {
+    HStack::new(cx, |cx| {
+        Element::new(cx).width(Stretch(1.0)).height(Pixels(1.0));
+        if mt != ModuleType::Empty {
+            build_eject_button(cx, slot_idx);
+        }
+        build_hide_button_for_type(cx, mt);
+        build_led_indicator_for_type(cx, mt);
+    })
+    .height(Auto)
+    .width(Stretch(1.0))
+    .gap(Pixels(6.0));
+
+    if mt == ModuleType::Empty {
+        // Nothing to open, so a plain heading.
+        VStack::new(cx, |cx| {
+            Label::new(cx, module_type_name(mt)).class("module-name");
+            Label::new(cx, module_type_subtitle(mt)).class("module-type");
+        })
+        .class("module-header")
+        .height(Auto)
+        .width(Stretch(1.0));
+    } else {
+        build_name_plate(cx, slot_idx, mt, theme.accent_color());
+    }
+}
+
+/// Name badge height, and the room its screws take at each end, css px at 100% zoom.
+const BADGE_HEIGHT_PX: f32 = 48.0;
+const BADGE_INSET_PX: f32 = 28.0;
+/// The arrow is an icon drawn from a glyph, so it sits above the text type scale.
+const BADGE_ARROW_PX: f32 = 34.0;
+
+/// A screwed-on badge carrying the module's name. A click opens its detailed view; a drag from
+/// it moves the module.
+fn build_name_plate(cx: &mut Context, slot_idx: usize, mt: ModuleType, accent: Color) {
+    let focused_slot = cx.data::<Data>().focused_slot;
+    let zoom_level = cx.data::<Data>().zoom_level;
+    // The badge art keeps its shape only if it grows with the card width.
+    let zoomed = move |px: f32| {
+        zoom_level.map(move |z| Pixels(px * crate::window_sizing::scale_factor_for_zoom(*z) as f32))
+    };
+    // Colours are set here so that no module theme's name colour can override them.
+    let plate = HStack::new(cx, |cx| {
+        // Nothing inside is hoverable, so a press lands on the badge itself.
+        VStack::new(cx, |cx| {
+            Label::new(cx, module_type_name(mt))
+                .class("module-name")
+                .color(accent)
+                .hoverable(false);
+            Label::new(cx, module_type_subtitle(mt))
+                .class("module-type")
+                .color(Color::rgb(196, 200, 208))
+                .hoverable(false);
+        })
+        .height(Auto)
+        .width(Stretch(1.0))
+        .hoverable(false);
+        Label::new(cx, "›")
+            .class("name-plate-open")
+            .color(accent)
+            .font_size(BADGE_ARROW_PX)
+            // The glyph sits low in its line box.
+            .padding_bottom(Pixels(6.0))
+            .hoverable(false);
+    })
+    .class("name-plate")
+    .toggle_class(
+        "name-plate-focused",
+        focused_slot.map(move |fs| *fs == Some(slot_idx)),
+    )
+    .height(zoomed(BADGE_HEIGHT_PX))
+    .width(Stretch(1.0))
+    .padding_left(zoomed(BADGE_INSET_PX))
+    .padding_right(zoomed(BADGE_INSET_PX))
+    .alignment(Alignment::Left)
+    .on_press(move |cx| {
+        if clicked_in_place(cx) {
+            cx.emit(AppEvent::OpenModule(mt));
+        }
+    })
+    .on_drag(move |ex| {
+        ex.set_drop_data(ex.current());
+        ex.emit(AppEvent::DragStarted(slot_idx));
+        ex.emit(WindowEvent::SetCursor(CursorIcon::Grabbing));
+    })
+    .on_mouse_up(end_drag_on_release)
+    .cursor(CursorIcon::Hand);
+    components::attach_tooltip(plate, "module_open");
+}
+
+/// Release handler of every draggable view. A drag captures the mouse, so the release reaches the
+/// dragged view and nothing above it.
+fn end_drag_on_release(cx: &mut EventContext, button: MouseButton) {
+    if button == MouseButton::Left {
+        cx.emit(AppEvent::DragReleased);
+    }
+}
+
+/// How far the pointer may travel with the button held before a press is a drag, css px at 100%.
+const DRAG_DISTANCE_PX: f32 = 6.0;
+
+/// The drag distance for a window scale, in the physical pixels vizia measures in.
+fn drag_distance(scale: f32) -> u32 {
+    (DRAG_DISTANCE_PX * scale).round().max(1.0) as u32
+}
+
+/// Whether the pointer stayed inside the drag distance since the press, so this is a click and
+/// not a drag. Vizia starts a drag at exactly that distance, so the two never both happen.
+fn clicked_in_place(cx: &EventContext) -> bool {
+    let mouse = cx.mouse();
+    let (x, y) = mouse.left.pos_down;
+    let (dx, dy) = (mouse.cursor_x - x, mouse.cursor_y - y);
+    dx * dx + dy * dy < (drag_distance(cx.scale_factor()) as f32).powi(2)
+}
+
 /// Shows or hides this module's meters and curves.
 fn build_meters_button(cx: &mut Context, code: usize) {
     let aids = cx.data::<Data>().aids;
     Button::new(cx, |cx| Label::new(cx, "METERS"))
         .on_press(move |cx| cx.emit(AppEvent::ToggleMeters(code)))
-        .class("graph-btn")
+        .class("card-btn")
         .toggle_class(
             "view-switch-on",
             aids.map(move |switches| metering::meters_shown(*switches, code)),
         )
-        .display(unless_ears_only(aids));
-}
-
-/// Opens this module's graph popover beside the card.
-fn build_graph_button(cx: &mut Context, slot_idx: usize, mt: ModuleType, accent: Color) {
-    let zoom_level_signal = cx.data::<Data>().zoom_level;
-    let aids = cx.data::<Data>().aids;
-    Button::new(cx, |cx| Label::new(cx, "GRAPH"))
-        .on_press(move |cx| {
-            let card_width = BASE_SLOT_WIDTH_PX
-                * crate::window_sizing::scale_factor_for_zoom(zoom_level_signal.get()) as f32;
-            let button = cx.bounds();
-            let window = cx.with_current(Entity::root(), |cx| cx.bounds());
-            let panel = GraphPanel::beside(
-                slot_idx,
-                mt,
-                accent,
-                button,
-                window,
-                card_width,
-                cx.scale_factor(),
-            );
-            cx.emit(AppEvent::ToggleGraph(panel));
-        })
-        .class("graph-btn")
         .display(unless_ears_only(aids));
 }
 
@@ -2613,6 +2618,7 @@ fn build_collapsed_slot(cx: &mut Context, slot_idx: usize, mt: ModuleType, theme
         ex.emit(AppEvent::DragStarted(slot_idx));
         ex.emit(WindowEvent::SetCursor(CursorIcon::Grabbing));
     })
+    .on_mouse_up(end_drag_on_release)
     .on_mouse_move(move |ex, x, _y| {
         let bounds = ex.bounds();
         let pos = hit_test_drop_pos(x, bounds);
@@ -4705,7 +4711,8 @@ fn build_dyneq_back_view(
     gr_data: Arc<spectral::GainReductionData>,
 ) {
     let dyneq_open_signal = cx.data::<Data>().dyneq_open;
-    build_back_view(cx, DYNEQ_VIEW, dyneq_open_signal, move |cx| {
+    let shown = dyneq_open_signal.map(|o| if *o { Display::Flex } else { Display::None });
+    build_back_view(cx, DYNEQ_VIEW, shown, move |cx| {
         // Per-band analysis suggestion still waiting to be applied; set by the header's poll
         // timer, read by each band column's suggestion strip.
         #[cfg(feature = "dynamic_eq")]
@@ -4906,6 +4913,13 @@ fn build_dyneq_back_view(
         .top(Pixels(0.0))
         .bottom(Pixels(0.0));
 
+        #[cfg(feature = "dynamic_eq")]
+        trim::build_trims(
+            cx,
+            crate::module_type_index(ModuleType::DynamicEQ),
+            module_type_to_theme(ModuleType::DynamicEQ).accent_color(),
+        );
+
         // ── Real-time spectral analyzer with masking overlay ──────────────────
         // The only Stretch item in the back view: it takes whatever height the
         // header and the content-sized band row leave, shrinking when bands
@@ -5042,20 +5056,20 @@ struct BackView {
 
 const DYNEQ_VIEW: BackView = BackView {
     class: "dyneq-back-view",
-    min_height: 620.0,
+    min_height: 710.0,
 };
 
 /// Taller than the Dynamic EQ view: its graph and meters sit above the fader columns.
 const SHEEN_VIEW: BackView = BackView {
     class: "sheen-back-view",
-    min_height: 690.0,
+    min_height: 760.0,
 };
 
-/// A full-screen view that covers the rack while `open`.
+/// A full-screen view that covers the rack while `shown`.
 fn build_back_view(
     cx: &mut Context,
     view: BackView,
-    open: Signal<bool>,
+    shown: impl Res<Display> + 'static,
     content: impl FnOnce(&mut Context) + 'static,
 ) {
     ScrollView::new(cx, move |cx| {
@@ -5070,7 +5084,7 @@ fn build_back_view(
     .class("back-scroll")
     .height(Stretch(1.0))
     .width(Stretch(1.0))
-    .display(open.map(|o| if *o { Display::Flex } else { Display::None }));
+    .display(shown);
 }
 
 // ============================================================================
@@ -5083,7 +5097,8 @@ fn build_back_view(
 /// bypass. Brass theme throughout to match the front-panel plate.
 fn build_sheen_back_view(cx: &mut Context, sample_rate: Arc<spectral::LevelMeterData>) {
     let sheen_open_signal = cx.data::<Data>().sheen_open;
-    build_back_view(cx, SHEEN_VIEW, sheen_open_signal, move |cx| {
+    let shown = sheen_open_signal.map(|o| if *o { Display::Flex } else { Display::None });
+    build_back_view(cx, SHEEN_VIEW, shown, move |cx| {
         // ── Header row: back button + wordmark ─────────────────────────
         HStack::new(cx, |cx| {
             VStack::new(cx, |cx| {
@@ -5196,8 +5211,7 @@ fn build_sheen_back_view(cx: &mut Context, sample_rate: Arc<spectral::LevelMeter
         // Sheen. WARMTH has its own saturation meter in its column below.
         meter_aid(cx, SHEEN_CODE, |cx| {
             let data = cx.data::<Data>();
-            let (params, taps, meters) =
-                (data.params.clone(), data.taps.clone(), data.meters.clone());
+            let (params, taps) = (data.params.clone(), data.taps.clone());
             let curve = EqCurve::sheen(&params);
             SpectrumGraph::new(
                 cx,
@@ -5215,8 +5229,8 @@ fn build_sheen_back_view(cx: &mut Context, sample_rate: Arc<spectral::LevelMeter
             .class("graph-legend")
             .height(Pixels(14.0))
             .width(Stretch(1.0));
-            CardMeter::new(cx, meters, SHEEN_CODE);
         });
+        trim::build_trims(cx, SHEEN_CODE, Color::rgb(200, 160, 74));
 
         // ── Five slider columns ────────────────────────────────────────
         // Each column shares the same vertical layout: stage label →
@@ -5684,4 +5698,23 @@ fn build_haas_controls(cx: &mut Context) {
     .width(Stretch(1.0))
     .top(Pixels(0.0))
     .bottom(Pixels(0.0));
+}
+
+#[cfg(test)]
+mod drag_distance_tests {
+    use super::{drag_distance, DRAG_DISTANCE_PX};
+
+    #[test]
+    fn drag_distance_follows_the_window_scale() {
+        assert_eq!(drag_distance(1.0), DRAG_DISTANCE_PX as u32);
+        assert_eq!(drag_distance(1.5), 9);
+        assert_eq!(drag_distance(2.0), 12);
+    }
+
+    #[test]
+    fn drag_distance_is_never_zero() {
+        // A zero distance would make every press a drag.
+        assert!(drag_distance(0.0) >= 1);
+        assert!(drag_distance(0.05) >= 1);
+    }
 }

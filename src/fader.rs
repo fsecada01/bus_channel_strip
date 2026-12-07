@@ -131,7 +131,6 @@ impl ParamFader {
     {
         let param_base = ParamWidgetBase::new(cx, param);
         let unmodulated = param_base.unmodulated_signal(cx);
-        let param_ptr = param_base.param_ptr();
         let horizontal = shape.horizontal();
 
         Self {
@@ -143,11 +142,6 @@ impl ParamFader {
             scrolled_lines: 0.0,
         }
         .build(cx, move |cx| {
-            // SAFETY: `param_ptr` comes from a live `&impl Param` at construction and the
-            // parameter outlives the editor, same contract as the stock widgets.
-            let display = Memo::new(move |_| unsafe {
-                param_ptr.normalized_value_to_string(unmodulated.get(), true)
-            });
             // Offset of the cap from the low-value end, css px.
             let travel = shape.travel_px();
             let offset = Memo::new(move |_| Pixels(unmodulated.get().clamp(0.0, 1.0) * travel));
@@ -187,10 +181,7 @@ impl ParamFader {
                 .width(Pixels(shape.thickness_px()))
                 .height(Pixels(shape.length_px()));
             }
-            Label::new(cx, display)
-                .class("knob-value")
-                .hoverable(false)
-                .width(Stretch(1.0));
+            crate::value_entry::ValueEntry::new(cx, param);
         })
     }
 

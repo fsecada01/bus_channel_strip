@@ -149,7 +149,7 @@ A/B compare snapshots · MIDI parameter learn · multi-instance link · sidechai
 [API5500 EQ] -> [ButterComp2] -> [Pultec EQ] -> [Transformer] -> [Haas] -> [Punch] -> [Sheen]
 ```
 
-That is the default chain; Dynamic EQ is added from the module library. The seven slot modules are reorderable — drag any module's body to swap it with another slot, insert it before, or insert it after, with a live cyan/yellow drop indicator showing where it'll land. **Sheen** is pinned at the master end (post-Punch, pre-master-gain); it's the chassis-level "polish coat" exposed via the brushed-brass brand plate. Every module is individually bypassable. The plugin defines 163 parameter IDs; all but the seven panel-collapse flags are automatable.
+That is the default chain; Dynamic EQ is added from the module library. The seven slot modules are reorderable — drag any module's body to swap it with another slot, insert it before, or insert it after, with a live cyan/yellow drop indicator showing where it'll land. **Sheen** is pinned at the master end (post-Punch, pre-master-gain); it's the chassis-level "polish coat" exposed via the brushed-brass brand plate. Every module is individually bypassable. The plugin defines 187 parameter IDs; all but the seven panel-collapse flags are automatable.
 
 ---
 
@@ -173,6 +173,8 @@ That is the default chain; Dynamic EQ is added from the module library. The seve
 - **Global Bypass** — Bypasses the entire chain (including Sheen). The reported latency (Pultec linear phase, Punch) is held. The saturation oversampler delay is not reported and not held, so toggling bypass moves the signal by a few samples (about 16.5 with default settings, from Sheen; see the [parameter reference](https://fsecada01.github.io/bus_channel_strip/parameters/)).
 - **Auto Gain** — RMS-based output compensation (~5 second time constant) that matches the processed and bypassed levels. Sheen is intentionally excluded from this calculation — auto-comp on a polish stage defeats its purpose.
 - **Module Reordering** — Click and drag any reorderable slot's body to a new position. Drop in the **left third** of a target to insert before, the **middle** to swap, the **right third** to insert after. A live cyan bar (insert) or yellow ring (swap) shows the resolved drop intent before you release. Drop on an empty slot to move there. A floating ghost label tracks the cursor showing what you're moving.
+- **Module Trims and Meters** — Every module card has an `IN` and an `OUT` gain fader, each with a level meter, and `LINK` takes the input gain back off after the module so driving it harder does not simply play louder. `LINK` cancels the gain you added; it does not match loudness.
+- **Detailed Module View** — Click a module's name plate to see its graph, long trim faders and every control with larger knobs. `STRIP VIEW` or `Esc` goes back to the rack.
 - **Focus Mode** — Press `1`..`7` to focus a real-module slot (collapses every other slot to a tab so the focused module gets the full chassis width). Press `Esc` to exit.
 - **Brushed-Brass Plate** — The "API Bus Channel Strip" brand mark in the chassis header is clickable; it opens the hidden Sheen back view. Mutually exclusive with the Dynamic EQ back view.
 
@@ -244,7 +246,7 @@ All `process()` paths are allocation-free, lock-free, panic-free, and I/O-free. 
 
 ### Technology Stack
 
-- **NIH-Plug** — plugin framework (163 parameter IDs, VST3 + CLAP output)
+- **NIH-Plug** — plugin framework (187 parameter IDs, VST3 + CLAP output)
 - **vizia-plug** — GUI framework (Skia GPU backend, ECS reactive architecture); v1.0.0 uses vizia's native `on_drag` / `on_drop` API for rack drag-drop
 - **biquad 0.6.0** — filter implementations (routed through `shaping::biquad_coeffs`, originally a workaround for the v0.5.0 frequency-normalization bug fixed in 0.6.0)
 - **Airwindows ButterComp2** — C++ FFI via `extern "C"` wrapper in `cpp/`

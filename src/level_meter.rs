@@ -19,9 +19,8 @@ const REDUCTION_FALL_DB_PER_S: f32 = 20.0;
 const GR_RANGE_DB: f32 = 24.0;
 const CLIP_RANGE_DB: f32 = 12.0;
 
-/// Height of one row of a card meter and the gap between rows, logical px.
+/// Height of one row of a card meter, logical px.
 const ROW_PX: f32 = 11.0;
-const ROW_GAP_PX: f32 = 2.0;
 
 // -- Drawing helpers ----------------------------------------------------------
 
@@ -392,29 +391,48 @@ impl Default for CardState {
     }
 }
 
+/// Which row of a module's meter is drawn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MeterRows {
+    In,
+    Out,
+    /// Reduction or stereo correlation.
+    Extra,
+}
+
 /// Peak levels into and out of one module, with its reduction or stereo correlation.
 pub struct CardMeter {
     meters: Arc<Meters>,
     code: usize,
     extra: Extra,
+    rows: MeterRows,
     pen: Pen,
     state: RefCell<CardState>,
 }
 
 impl CardMeter {
-    /// Builds the meter of module `code` at the height its rows need.
-    pub fn new(cx: &mut Context, meters: Arc<Meters>, code: usize) -> Handle<'_, Self> {
-        let extra = Extra::for_code(code);
-        let rows = if extra == Extra::Nothing { 2.0 } else { 3.0 };
+    /// Whether module `code` reads a reduction or a correlation besides its levels.
+    pub fn has_extra(code: usize) -> bool {
+        Extra::for_code(code) != Extra::Nothing
+    }
+
+    /// Builds one row of the meter of module `code`. It has no backing: its holder provides one.
+    pub fn rows(
+        cx: &mut Context,
+        meters: Arc<Meters>,
+        code: usize,
+        rows: MeterRows,
+    ) -> Handle<'_, Self> {
         Self {
             meters,
             code,
-            extra,
+            extra: Extra::for_code(code),
+            rows,
             pen: Pen::new(),
             state: RefCell::default(),
         }
         .build(cx, |_| {})
-        .height(Pixels(rows * ROW_PX + (rows - 1.0) * ROW_GAP_PX))
+        .height(Pixels(ROW_PX))
         .width(Stretch(1.0))
     }
 }
@@ -433,10 +451,21 @@ impl View for CardMeter {
         let meter = &self.meters.modules[self.code.min(SHEEN_CODE)];
         let mut state = self.state.borrow_mut();
         let now = Instant::now();
+        let rows = self.rows;
+        let has_in = rows == MeterRows::In;
+        let has_out = rows == MeterRows::Out;
+        let has_extra = rows == MeterRows::Extra;
+        // Each instance consumes only what it draws, so rows do not steal from one another.
         let seconds = tick(&mut state.last, now).unwrap_or_else(|| {
-            meter.pre.take_peak();
-            meter.post.take_peak();
-            meter.reduction_db.take();
+            if has_in {
+                meter.pre.take_peak();
+            }
+            if has_out {
+                meter.post.take_peak();
+            }
+            if has_extra {
+                meter.reduction_db.take();
+            }
             *state = CardState {
                 last: Some(now),
                 ..CardState::default()
@@ -444,28 +473,27 @@ impl View for CardMeter {
             0.0
         });
 
-        backing(canvas, bounds);
         let bar_x = bounds.x + 32.0 * s;
         let bar_w = (bounds.w - 76.0 * s).max(1.0);
         let text_x = bounds.x + bounds.w - 3.0 * s;
         let label_color = rgb(160, 170, 185);
         let value_color = rgb(208, 216, 224);
-        let row_y = |row: usize| bounds.y + row as f32 * (ROW_PX + ROW_GAP_PX) * s;
-        let label = |text: &str, row: usize| {
+        let row_y = bounds.y;
+        let label = |text: &str| {
             self.pen.draw(
                 canvas,
                 text,
-                (bounds.x + 3.0 * s, row_y(row) + 9.0 * s),
+                (bounds.x + 3.0 * s, row_y + 9.0 * s),
                 9.0 * s,
                 0.0,
                 label_color,
             );
         };
-        let value = |text: &str, row: usize| {
+        let value = |text: &str| {
             self.pen.draw(
                 canvas,
                 text,
-                (text_x, row_y(row) + 9.0 * s),
+                (text_x, row_y + 9.0 * s),
                 10.0 * s,
                 1.0,
                 value_color,
@@ -473,18 +501,22 @@ impl View for CardMeter {
         };
 
         let [green, amber, red] = zone_colors();
-        for (row, (name, data)) in [("IN", &meter.pre), ("OUT", &meter.post)]
-            .into_iter()
-            .enumerate()
+        for (side, (name, data, wanted)) in
+            [("IN", &meter.pre, has_in), ("OUT", &meter.post, has_out)]
+                .into_iter()
+                .enumerate()
         {
+            if !wanted {
+                continue;
+            }
             let peaks = data.take_peak().map(peak_db);
-            state.holds[row].update(peaks[0].max(peaks[1]), seconds);
-            label(name, row);
+            state.holds[side].update(peaks[0].max(peaks[1]), seconds);
+            label(name);
             for (channel, &peak) in peaks.iter().enumerate() {
-                let slot = row * 2 + channel;
+                let slot = side * 2 + channel;
                 state.shown_db[slot] = peak_fall(state.shown_db[slot], peak, seconds);
                 let shown = state.shown_db[slot];
-                let y = row_y(row) + (1.0 + channel as f32 * 5.0) * s;
+                let y = row_y + (1.0 + channel as f32 * 5.0) * s;
                 fill(canvas, bar_x, y, bar_w, 4.0 * s, rgb(34, 44, 56));
                 let color = if shown > -0.1 {
                     red
@@ -495,16 +527,21 @@ impl View for CardMeter {
                 };
                 fill(canvas, bar_x, y, bar_w * level_frac(shown), 4.0 * s, color);
             }
-            let held = state.holds[row].db;
+            let held = state.holds[side].db;
             let x = bar_x + bar_w * level_frac(held);
             if held > METER_FLOOR_DB {
-                fill(canvas, x - s, row_y(row) + s, s, 9.0 * s, value_color);
+                fill(canvas, x - s, row_y + s, s, 9.0 * s, value_color);
             }
-            value(&readout(held), row);
+            value(&readout(held));
         }
 
-        let y = row_y(2) + 2.0 * s;
-        match self.extra {
+        let y = row_y + 2.0 * s;
+        let extra = if has_extra {
+            self.extra
+        } else {
+            Extra::Nothing
+        };
+        match extra {
             Extra::Nothing => {}
             Extra::Reduction {
                 label: name,
@@ -514,7 +551,7 @@ impl View for CardMeter {
                 state.reduction = new.max(state.reduction - REDUCTION_FALL_DB_PER_S * seconds);
                 state.reduction = state.reduction.max(0.0);
                 state.reduction_hold.update(new, seconds);
-                label(name, 2);
+                label(name);
                 fill(canvas, bar_x, y, bar_w, 7.0 * s, rgb(34, 44, 56));
                 let frac = (state.reduction / range_db).clamp(0.0, 1.0);
                 fill(canvas, bar_x, y, bar_w * frac, 7.0 * s, rgb(255, 140, 0));
@@ -523,10 +560,10 @@ impl View for CardMeter {
                 if held > 0.05 {
                     fill(canvas, x - s, y - s, s, 9.0 * s, value_color);
                 }
-                value(&format!("{held:.1} dB"), 2);
+                value(&format!("{held:.1} dB"));
             }
             Extra::Correlation => {
-                label("CORR", 2);
+                label("CORR");
                 fill(canvas, bar_x, y, bar_w, 7.0 * s, rgb(34, 44, 56));
                 let middle = bar_x + bar_w * 0.5;
                 let correlation = self.meters.correlation();
@@ -543,10 +580,7 @@ impl View for CardMeter {
                     );
                 }
                 fill(canvas, middle, y - s, s, 9.0 * s, label_color);
-                value(
-                    &correlation.map_or_else(|| "--".to_string(), |c| format!("{c:+.2}")),
-                    2,
-                );
+                value(&correlation.map_or_else(|| "--".to_string(), |c| format!("{c:+.2}")));
             }
         }
 

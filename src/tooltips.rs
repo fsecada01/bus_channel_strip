@@ -21,6 +21,15 @@ pub const NO_TOOLTIP: &str = "";
 /// IDs), in which case callers should render no tooltip at all.
 pub fn get(param_id: &str) -> Option<&'static str> {
     match param_id {
+        // ── Module trims (one wording for all eight) ───────────────────
+        "trim_in" => Some("Gain into this module, in dB. Drag the fader, or double-click the number to type a value. Double-click the fader to reset. With Auto Gain on, the output is levelled back after the slot modules, so a slot module's trim is cancelled; Sheen's trims are not."),
+        "trim_out" => Some("Gain out of this module, in dB. Drag the fader, or double-click the number to type a value. Double-click the fader to reset. With Auto Gain on, the output is levelled back after the slot modules, so a slot module's trim is cancelled; Sheen's trims are not."),
+        "trim_link" => Some("LINK takes the IN gain back off after the module, so driving it harder does not simply play louder. It cancels the gain you added; it does not match loudness."),
+        "trim_range" => Some("Shows the trim faders as ±12 or ±24 dB. It never changes a value, and stays at ±24 while a trim is beyond ±12."),
+        "module_open" => Some("Click the name plate for the detailed view of this module."),
+        "module_view_back" => Some("Back to the rack. Esc does the same."),
+        "meters_toggle" => Some("Shows or hides this module's meters."),
+
         // ── API5500 (5-band semi-parametric EQ) ────────────────────────
         "eq_bypass" => Some("Bypasses the API5500 5-band EQ, passing audio through this slot unprocessed."),
         "lf_freq" => Some("Sets the corner frequency of the low-shelf band (20 Hz-400 Hz)."),

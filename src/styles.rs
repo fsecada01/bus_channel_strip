@@ -422,28 +422,99 @@ pub const COMPONENT_STYLES: &str = r#"
     color: #c8d0dc;
 }
 
-/* ── Focus mode ────────────────────────────────────────────────────────────
-   The clickable module-name target reads as a normal header by default but
-   gains a subtle hover glow so users discover the focus affordance. The
-   focused slot's name target gets a brighter top accent so the rack
-   communicates "this one is the active focus". */
+/* ── Module trims ──────────────────────────────────────────────────────────
+   Meters and faders share one dark strip, so they read on every faceplate. */
+.trim-block {
+    background-color: #0e1218;
+    border-radius: 4px;
+}
+.trim-block .trim-side {
+    font-size: 11px;
+    color: #a0aab9;
+    padding: 0px 4px;
+}
+.module-slot .trim-block .trim-value .knob-value,
+.back-scroll .trim-block .trim-value .knob-value {
+    font-size: 11px;
+    color: #d0d8e0;
+}
+.trim-chip {
+    font-size: 11px;
+    font-weight: 700;
+    color: #8a94a6;
+    background-color: #1c222c;
+    background-image: none;
+    border: 1px solid #3a4250;
+    border-radius: 4px;
+    padding: 0px;
+    alignment: center;
+}
+.trim-chip:hover {
+    background-color: #28303c;
+    background-image: none;
+    border-color: #c8ccd4;
+}
+.trim-chip:checked,
+.trim-chip:checked:hover {
+    color: #0e1116;
+    background-color: #ffd83a;
+    background-image: none;
+    border-color: #ffd83a;
+}
+.trim-chip-forced {
+    color: #ffd83a;
+}
 
-.module-name-target {
-    padding: 4px;
-    border-radius: 3px;
+/* The value under a control, which a double click lets you type over. */
+.value-entry {
     border: 1px solid transparent;
+    border-radius: 3px;
+    min-height: 16px;
+}
+.value-entry.value-typing {
+    border-color: #ffd83a;
 }
 
-.module-name-target:hover {
-    background-color: rgba(255, 255, 255, 0.04);
-    background-image: none;
-    border-color: rgba(255, 255, 255, 0.08);
+/* ── Module view ──────────────────────────────────────────────────────────── */
+.module-faceplate {
+    border-radius: 8px;
 }
-
-.module-name-target-focused {
-    background-color: rgba(255, 220, 100, 0.06);
+.module-faceplate .knob-stack {
+    width: 84px;
+    height: 84px;
+}
+.module-faceplate .knob-stack.knob-scale-davies {
+    width: 96px;
+    height: 96px;
+}
+.detail-header .module-type {
+    margin-top: 0px;
+}
+.detail-chip {
+    width: auto;
+    height: 28px;
+    min-width: 64px;
+    padding: 0px 8px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #d0d8e0;
+    background-color: rgba(10, 13, 18, 0.7);
     background-image: none;
-    border-color: rgba(255, 220, 100, 0.25);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 4px;
+    alignment: center;
+}
+.detail-chip:hover {
+    background-color: rgba(60, 70, 90, 0.9);
+    background-image: none;
+}
+.detail-chip-forced {
+    color: #ffd83a;
+}
+.detail-graph {
+    padding: 4px;
+    background-color: rgba(10, 13, 18, 0.72);
+    border-radius: 6px;
 }
 
 /* EXIT FOCUS pill in the chassis header. Sits beside the brand block while
@@ -710,14 +781,7 @@ pub const COMPONENT_STYLES: &str = r#"
     background-color: rgb(72, 64, 32) !important;
 }
 
-/* ── Floating drag ghost ───────────────────────────────────────────────────
-   Small pill anchored to cursor while dragging. Built via a Binding gated
-   on Data::drag_source so it only exists during a drag. position-type:
-   absolute takes it out of layout flow; left/top track Data::cursor_x/y.
-   pointer-events disabled so it doesn't intercept the on_drop on the slot
-   underneath the cursor. */
-
-.graph-btn {
+.card-btn {
     width: 52px;
     height: 1s;
     min-height: 24px;
@@ -730,7 +794,7 @@ pub const COMPONENT_STYLES: &str = r#"
     alignment: center;
 }
 
-.graph-btn:hover {
+.card-btn:hover {
     background-color: rgba(60, 70, 90, 0.9);
 }
 
@@ -753,22 +817,9 @@ pub const COMPONENT_STYLES: &str = r#"
 }
 
 .view-switch.view-switch-on,
-.graph-btn.view-switch-on {
+.card-btn.view-switch-on {
     color: #8fe08f;
     border-color: #4dbd4d;
-}
-
-.graph-popover {
-    background-color: #161b24;
-    border: 1px solid #4a5568;
-    border-radius: 6px;
-    padding: 8px;
-    z-index: 50;
-}
-
-.graph-title {
-    font-size: 12px;
-    font-weight: 800;
 }
 
 .graph-legend {
@@ -776,13 +827,12 @@ pub const COMPONENT_STYLES: &str = r#"
     color: #8a94a6;
 }
 
-.graph-close {
-    width: 22px;
-    height: 20px;
-    color: #d0d8e0;
-    background-color: transparent;
-    alignment: center;
-}
+/* ── Floating drag ghost ───────────────────────────────────────────────────
+   Small pill anchored to cursor while dragging. Built via a Binding gated
+   on Data::drag_source so it only exists during a drag. position-type:
+   absolute takes it out of layout flow; left/top track Data::cursor_x/y.
+   pointer-events disabled so it doesn't intercept the on_drop on the slot
+   underneath the cursor. */
 
 .drag-ghost {
     background-color: rgba(20, 24, 32, 0.92);
@@ -2294,18 +2344,6 @@ scrollbar .thumb:hover {
     color: #3a3528;
 }
 
-/* Focus/hover overlays that assumed a dark card underneath — flipped from a
-   white tint (invisible on a light card) to a black tint. */
-.theme-daylight .module-name-target:hover {
-    background-color: rgba(0, 0, 0, 0.05);
-    background-image: none;
-    border-color: rgba(0, 0, 0, 0.12);
-}
-.theme-daylight .module-name-target-focused {
-    background-color: rgba(180, 120, 10, 0.12);
-    background-image: none;
-    border-color: rgba(180, 120, 10, 0.4);
-}
 .theme-daylight .hide-btn {
     color: #4a4438;
 }
@@ -2560,6 +2598,26 @@ scrollbar .thumb:hover {
 .zoom-200 .dyneq-param-label { font-size: 20px; }
 .zoom-200 .dyneq-band-title  { font-size: 23px; }
 
+/* ── Name badges ───────────────────────────────────────────────────────────
+   A rendered black badge that stands proud of every faceplate, light or dark.
+   Its size and text colours are set in code. */
+.name-plate {
+    background-color: transparent;
+    background-image: url("name_badge");
+    background-size: 100% 100%;
+}
+.name-plate:hover,
+.name-plate-focused {
+    background-image: url("name_badge_hover");
+}
+.module-slot .name-plate .module-type {
+    margin-top: 0px;
+}
+.name-plate-open {
+    width: auto;
+    height: auto;
+    font-weight: 700;
+}
 "#;
 
 #[cfg(test)]

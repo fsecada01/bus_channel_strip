@@ -20,7 +20,9 @@
 //   - a knob move is ramped across one block instead of stepping;
 //   - at Compress 0 the detector returns to rest (the original's stops there and keeps
 //     whatever gain reduction it had);
-//   - a gain reduction reading for the meter.
+//   - a gain reduction reading for the meter;
+//   - an optional high-pass on what the detector hears. Off, the detector hears the
+//     input as the original does.
 
 namespace {
 // Block-rate smoothing time constant for the GR meter reading: fast enough to feel
@@ -51,7 +53,27 @@ struct Channel {
     double control_b[2];
     double target[2];
     double last_output;
+    // Sidechain high-pass history, direct form I.
+    double x1, x2, y1, y2;
 };
+
+// Biquad coefficients with a0 = 1.
+struct HighPass {
+    double b0, b1, b2, a1, a2;
+};
+
+void clear_sidechain(Channel& ch) {
+    ch.x1 = ch.x2 = ch.y1 = ch.y2 = 0.0;
+}
+
+double filter_sidechain(Channel& ch, const HighPass& f, double x) {
+    const double y = f.b0 * x + f.b1 * ch.x1 + f.b2 * ch.x2 - f.a1 * ch.y1 - f.a2 * ch.y2;
+    ch.x2 = ch.x1;
+    ch.x1 = x;
+    ch.y2 = ch.y1;
+    ch.y1 = y;
+    return y;
+}
 
 struct Settings {
     double compress; // A
@@ -85,6 +107,7 @@ void reset_channel(Channel& ch) {
         ch.target[side] = 1.0;
     }
     ch.last_output = 0.0;
+    clear_sidechain(ch);
 }
 
 // One step of every detector value toward its resting value of 1 (unity gain).
@@ -100,10 +123,12 @@ double clamp_unit(double v) {
     return std::max(0.0, std::min(1.0, v));
 }
 
-// One sample of one channel. `multiplier_out` receives the compressor's gain.
-double process_sample(Channel& ch, double dry, const Derived& d, double overall_scale,
-                      bool flip, double& multiplier_out) {
+// One sample of one channel. The detector hears `heard`, which is `dry` unless the
+// sidechain is filtered. `multiplier_out` receives the compressor's gain.
+double process_sample(Channel& ch, double dry, double heard, const Derived& d,
+                      double overall_scale, bool flip, double& multiplier_out) {
     const double input = dry * d.input_gain;
+    const double detect = heard * d.input_gain;
 
     // Recovery slows while the output has been high.
     double remainder = d.comp_factor / (1.0 + std::fabs(ch.last_output));
@@ -113,7 +138,7 @@ double process_sample(Channel& ch, double dry, const Derived& d, double overall_
     // Mirrored targets for the positive and negative halves of the wave.
     double half[2];
     double calc[2];
-    const double mirrored[2] = {input + 1.0, -input + 1.0};
+    const double mirrored[2] = {detect + 1.0, -detect + 1.0};
     for (int side = 0; side < 2; side++) {
         const double v = std::min(kMaxDetectorInput, std::max(0.0, mirrored[side]));
         half[side] = std::min(1.0, v / 2.0);
@@ -125,10 +150,10 @@ double process_sample(Channel& ch, double dry, const Derived& d, double overall_
     // Each of the four controls updates only when its side and its turn are active (both
     // sides at exactly zero).
     double* control = flip ? ch.control_a : ch.control_b;
-    if (input >= 0.0) {
+    if (detect >= 0.0) {
         control[kPos] = control[kPos] * divisor + calc[kPos] * remainder;
     }
-    if (input <= 0.0) {
+    if (detect <= 0.0) {
         control[kNeg] = control[kNeg] * divisor + calc[kNeg] * remainder;
     }
 
@@ -158,6 +183,8 @@ struct ButterComp2State {
     double gr_meter_smoothed;
 
     Channel channels[2]; // left, right
+    bool sidechain_on;
+    HighPass sidechain;
     // Which of the two interleaved compressors runs on this sample.
     bool flip;
 };
@@ -199,6 +226,21 @@ void buttercomp2_set_dry_wet(ButterComp2State* state, double dry_wet) {
     }
 }
 
+void buttercomp2_set_sidechain_hp(ButterComp2State* state, int enabled,
+                                  double b0, double b1, double b2,
+                                  double a1, double a2) {
+    if (!state) return;
+
+    // Switching on starts from silence; retuning keeps the history, so it does not click.
+    if (enabled && !state->sidechain_on) {
+        for (Channel& ch : state->channels) {
+            clear_sidechain(ch);
+        }
+    }
+    state->sidechain_on = enabled != 0;
+    state->sidechain = {b0, b1, b2, a1, a2};
+}
+
 void buttercomp2_snap_parameters(ButterComp2State* state) {
     if (state) {
         state->ramp_primed = false;
@@ -223,6 +265,10 @@ void buttercomp2_process_stereo(ButterComp2State* state,
     if (!state || !left_channel || !right_channel || num_samples <= 0) return;
 
     if (!state->ramp_primed) {
+        // The audio the sidechain filter remembers is no longer the last audio.
+        for (Channel& ch : state->channels) {
+            clear_sidechain(ch);
+        }
         state->applied = state->target;
         state->ramp_primed = true;
     }
@@ -252,7 +298,11 @@ void buttercomp2_process_stereo(ButterComp2State* state,
                 relax_channel(state->channels[ch], release_at_zero);
             }
             double multiplier = 1.0;
-            const double output = process_sample(state->channels[ch], input, derived,
+            const double heard =
+                state->sidechain_on
+                    ? filter_sidechain(state->channels[ch], state->sidechain, input)
+                    : input;
+            const double output = process_sample(state->channels[ch], input, heard, derived,
                                                  overall_scale, state->flip, multiplier);
             block_min_gain = std::min(block_min_gain, multiplier);
             channels[ch][i] = (float)output;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2025-2026 Francis Secada
-//! The graph in a module's popover: the signal after the module filled, the signal before it as an
+//! The graph in a module's detailed view: the signal after the module filled, the signal before it as an
 //! outline. The FFT runs here, on the GUI thread, from the tap rings in [`crate::metering`]. For an
 //! EQ the audio is drawn grey and the curve of its settings goes on top.
 

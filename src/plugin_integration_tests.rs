@@ -1500,4 +1500,148 @@ mod tests {
             level(&open)
         );
     }
+
+    /// API 5500 alone in the rack and flat, so only the trims can change the level.
+    #[cfg(feature = "api5500")]
+    fn flat_eq(trims: &str) -> String {
+        format!(
+            r#"{EMPTY_CHAIN}, "module_order_1": {{"i32": 0}}, "eq_bypass": {{"bool": false}}{trims}"#
+        )
+    }
+
+    /// Every sample of `output` is `input` scaled by `gain_db`.
+    fn assert_scaled(input: &[f32], output: &[f32], gain_db: f32) {
+        for (i, o) in input.iter().zip(output) {
+            let expected = i * db(gain_db);
+            assert!(
+                (o - expected).abs() <= 1e-4 * db(gain_db),
+                "{o} for {expected}"
+            );
+        }
+    }
+
+    #[cfg(feature = "api5500")]
+    #[test]
+    fn test_linked_trims_cancel_while_moving_and_settled() {
+        let mut rig = Rig::new(&flat_eq(r#", "api5500_trim_in": {"f32": 12.0}"#));
+        let (input, output) = rig.run(4);
+        assert_scaled(&input, &output, 0.0);
+        for target in [-24.0, 24.0, 0.0] {
+            rig.set("api5500_trim_in", target);
+            // The glide takes 960 samples.
+            for _ in 0..6 {
+                let (input, output) = rig.block();
+                assert_scaled(&input, &output, 0.0);
+            }
+        }
+    }
+
+    #[cfg(feature = "api5500")]
+    #[test]
+    fn test_out_trim_adds_to_the_link_and_unlinked_in_trim_stays() {
+        for (trims, expected) in [
+            (
+                r#", "api5500_trim_in": {"f32": 9.0}, "api5500_trim_out": {"f32": -3.0}"#,
+                -3.0,
+            ),
+            (
+                r#", "api5500_trim_in": {"f32": 9.0}, "api5500_trim_link": {"bool": false}"#,
+                9.0,
+            ),
+            (
+                r#", "api5500_trim_in": {"f32": 9.0}, "api5500_trim_out": {"f32": -3.0},
+                    "api5500_trim_link": {"bool": false}"#,
+                6.0,
+            ),
+        ] {
+            let (input, output) = Rig::new(&flat_eq(trims)).run(8);
+            assert_scaled(&input, &output, expected);
+        }
+    }
+
+    /// Moving an unlinked trim glides, it does not step.
+    #[cfg(feature = "api5500")]
+    #[test]
+    fn test_a_trim_move_is_ramped() {
+        let mut rig = Rig::new(&flat_eq(""));
+        rig.run(4);
+        rig.set("api5500_trim_out", 24.0);
+        let (input, output) = rig.block();
+        let first = (8..16).fold(0.0_f32, |max, i| max.max((output[i] / input[i]).abs()));
+        assert!(first < db(1.0), "stepped to {first}");
+        let (input, output) = rig.run(8);
+        assert_scaled(&input, &output, 24.0);
+    }
+
+    #[cfg(feature = "api5500")]
+    #[test]
+    fn test_a_bypassed_module_ignores_its_trims() {
+        let state = format!(
+            r#"{EMPTY_CHAIN}, "module_order_1": {{"i32": 0}}, "eq_bypass": {{"bool": true}},
+                "api5500_trim_in": {{"f32": 12.0}}, "api5500_trim_out": {{"f32": 6.0}},
+                "api5500_trim_link": {{"bool": false}}"#
+        );
+        let (input, output) = Rig::new(&state).run(4);
+        assert_eq!(input, output);
+    }
+
+    #[test]
+    fn test_trims_of_absent_modules_and_global_bypass_do_nothing() {
+        let trims = r#""api5500_trim_out": {"f32": 12.0}, "punch_trim_out": {"f32": 12.0},
+            "sheen_trim_out": {"f32": 12.0}"#;
+        for state in [
+            format!("{EMPTY_CHAIN}, {trims}"),
+            format!(
+                r#"{EMPTY_CHAIN}, "module_order_1": {{"i32": 0}}, "eq_bypass": {{"bool": false}},
+                    "global_bypass": {{"bool": true}}, {trims}"#
+            ),
+        ] {
+            let (input, output) = Rig::new(&state).run(4);
+            assert_eq!(input, output);
+        }
+    }
+
+    /// The IN trim is ahead of the module: with LINK on, driving a clipper harder lowers its
+    /// peaks instead of leaving them where they were.
+    #[cfg(feature = "punch")]
+    #[test]
+    fn test_in_trim_drives_the_module() {
+        let state = |trim: f32| {
+            format!(
+                r#"{EMPTY_CHAIN}, "module_order_1": {{"i32": 6}}, "punch_bypass": {{"bool": false}},
+                    "punch_threshold": {{"f32": -12.0}}, "punch_clip_mode": {{"i32": 0}},
+                    "punch_trim_in": {{"f32": {trim}}}"#
+            )
+        };
+        let (_, clean) = Rig::new(&state(0.0)).run(40);
+        let (_, driven) = Rig::new(&state(24.0)).run(40);
+        assert!(
+            peak(&driven) < 0.5 * peak(&clean),
+            "{} against {}",
+            peak(&driven),
+            peak(&clean)
+        );
+    }
+
+    /// Auto Gain measures around the modules, so it takes out a module trim but not Sheen's.
+    #[cfg(all(feature = "api5500", feature = "sheen"))]
+    #[test]
+    fn test_auto_gain_takes_out_module_trims_but_not_sheen_trims() {
+        let level = |trims: &str| {
+            let state = format!(
+                r#"{}, "sheen_bypass": {{"bool": false}}, "global_auto_gain": {{"bool": true}}{trims}"#,
+                flat_eq("")
+            );
+            let (_, output) = Rig::new(&state).run(4000);
+            rms(&output)
+        };
+        let neutral = level("");
+        let module = level(r#", "api5500_trim_out": {"f32": 12.0}"#) / neutral;
+        let sheen = level(r#", "sheen_trim_out": {"f32": 12.0}"#) / neutral;
+        assert!((module - 1.0).abs() < 0.01, "module trim left {module}");
+        assert!(
+            (sheen / db(12.0) - 1.0).abs() < 0.01,
+            "sheen trim gave {sheen}"
+        );
+    }
 }
