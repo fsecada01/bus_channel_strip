@@ -15,7 +15,7 @@ use std::sync::atomic::{fence, AtomicU32, AtomicU64, AtomicU8, Ordering};
 /// Samples of history per ring. A power of two.
 pub const TAP_LEN: usize = 8192;
 
-/// Selector value when no graph is open.
+/// Selector value when no graph is on screen.
 pub const TAP_NONE: u8 = u8::MAX;
 
 /// Meter and tap code of the Sheen stage. Codes below it are the module indices.

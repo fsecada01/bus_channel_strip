@@ -3,7 +3,7 @@
 """Render the API 550 hardware kit with Blender (Phase 5).
 
 Usage (from the repo root):
-    blender -b -P scripts/render_api550_assets.py -- [--out assets/ui] [--samples 128] [--only knobs|faceplate|pointer|buttons|<asset names>]
+    blender -b -P scripts/render_api550_assets.py -- [--out assets/ui] [--samples 128] [--only knobs|faceplate|pointer|buttons|badges|<asset names>]
 
 Outputs (all deterministic: Cycles CPU, fixed seed, no denoiser):
     knob_api_gain.png    192x192 RGBA  black skirt, orange anodized cap
@@ -11,6 +11,7 @@ Outputs (all deterministic: Cycles CPU, fixed seed, no denoiser):
     knob_api_q.png       192x192 RGBA  black skirt, steel-grey cap
     knob_pointer.png     192x192 RGBA  white indicator line, rotated at runtime by vizia
     api550_faceplate.png 512x1024 RGB  dark anodized brushed panel
+    name_badge.png       512x96 RGBA   screwed-on module name plate (and name_badge_hover.png)
 
 The knob sprites are rotationally symmetric (light from the upper left stays fixed, which is
 what a real knob does when turned), so the runtime only rotates the pointer sprite. They
@@ -23,6 +24,7 @@ from pathlib import Path
 
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Vector
 
 SEED = 20261129
@@ -72,6 +74,10 @@ BACKPLATES = {
     "dyneq_backplate": ((0.030, 0.058, 0.052), 0.9, 0.42, 0.7, (1.2, 40.0), 0.5, 768, 480),
     "sheen_backplate": ((0.085, 0.052, 0.022), 0.9, 0.45, 0.7, (1.2, 40.0), 0.5, 768, 480),
 }
+
+# Module name badges: (rim brightness, plate brightness). 512x96 is about 254x48 css px.
+BADGES = {"name_badge": (0.35, 0.012), "name_badge_hover": (0.85, 0.03)}
+BADGE_PX = (512, 96)
 
 # Tick ring: the sweep matches the runtime pointer (-135 deg .. +135 deg from straight up).
 SWEEP_DEG = 135.0
@@ -433,6 +439,140 @@ def render_faceplate(name, finish, out_dir, samples, w=None, h=None):
     render_to(scene, out_dir / f"{name}.png")
 
 
+def rounded_outline(w, h, radius, steps=10):
+    """Counter-clockwise points of a rounded rectangle centred on the origin."""
+    corners = (
+        (w / 2 - radius, h / 2 - radius, 0),
+        (-w / 2 + radius, h / 2 - radius, 90),
+        (-w / 2 + radius, -h / 2 + radius, 180),
+        (w / 2 - radius, -h / 2 + radius, 270),
+    )
+    points = []
+    for cx, cy, start in corners:
+        for i in range(steps + 1):
+            a = math.radians(start + 90 * i / steps)
+            points.append((cx + radius * math.cos(a), cy + radius * math.sin(a)))
+    return points
+
+
+def solid(name, bm, mat, bevel, segments, angle):
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.data.materials.append(mat)
+    mod = obj.modifiers.new("bevel", "BEVEL")
+    mod.width = bevel
+    mod.segments = segments
+    mod.limit_method = "ANGLE"
+    mod.angle_limit = math.radians(angle)
+    return obj
+
+
+def slab(name, w, h, depth, radius, bevel, mat):
+    bm = bmesh.new()
+    face = bm.faces.new([bm.verts.new((x, y, 0.0)) for x, y in rounded_outline(w, h, radius)])
+    top = bmesh.ops.extrude_face_region(bm, geom=[face])["geom"]
+    raised = [v for v in top if isinstance(v, bmesh.types.BMVert)]
+    bmesh.ops.translate(bm, vec=(0, 0, depth), verts=raised)
+    return solid(name, bm, mat, bevel, 4, 50)
+
+
+def rim(name, w, h, height, radius, lip, mat):
+    """A raised rounded-rectangle edge, `lip` wide."""
+    outer = rounded_outline(w, h, radius)
+    inner = rounded_outline(w - 2 * lip, h - 2 * lip, max(radius - lip * 0.6, 0.02))
+    bm = bmesh.new()
+    rings = [
+        [bm.verts.new((x, y, z)) for x, y in points]
+        for points, z in ((outer, 0.0), (outer, height), (inner, height), (inner, 0.0))
+    ]
+    count = len(outer)
+    for a, b in zip(rings, rings[1:]):
+        for i in range(count):
+            bm.faces.new((a[i], a[(i + 1) % count], b[(i + 1) % count], b[i]))
+    return solid(name, bm, mat, min(height, lip) * 0.4, 3, 40)
+
+
+def flat_material(name, base, metallic, roughness):
+    mat, nt, out = new_material(name)
+    bsdf = principled(nt, base, metallic, roughness)
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    return mat
+
+
+def screw(x, z, radius, steel, slot, turn):
+    head = lathe(
+        "screw",
+        [(0, 0), (radius, 0), (radius, radius * 0.28), (radius * 0.82, radius * 0.5), (0, radius * 0.6)],
+        steel,
+    )
+    head.location = (x, 0, z)
+    for quarter in (0, 90):
+        cut = slab("slot", radius * 1.15, radius * 0.22, 0.008, radius * 0.1, 0.001, slot)
+        cut.location = (x, 0, z + radius * 0.585)
+        cut.rotation_euler = (0, 0, math.radians(turn + quarter))
+
+
+def badge_lights(scene):
+    # A sun keeps the long plate evenly lit; the area light adds the sheen at the upper left.
+    sun = bpy.data.lights.new("sun", "SUN")
+    sun.energy = 2.2
+    sun.angle = math.radians(25)
+    sun_obj = bpy.data.objects.new("sun", sun)
+    sun_obj.rotation_euler = Vector((0.55, -0.75, -0.8)).to_track_quat("-Z", "Y").to_euler()
+    scene.collection.objects.link(sun_obj)
+    area = bpy.data.lights.new("area", "AREA")
+    area.size = 1.7
+    area.energy = 40
+    area_obj = bpy.data.objects.new("area", area)
+    area_obj.location = (-1.6, 1.4, 1.5)
+    area_obj.rotation_euler = (-area_obj.location).to_track_quat("-Z", "Y").to_euler()
+    scene.collection.objects.link(area_obj)
+    world = bpy.data.worlds.new("world")
+    world.use_nodes = True
+    bg = world.node_tree.nodes["Background"]
+    bg.inputs["Color"].default_value = (0.5, 0.52, 0.56, 1.0)
+    bg.inputs["Strength"].default_value = 0.6
+    scene.world = world
+
+
+def clear_faint_alpha(path, floor=16.0 / 255.0):
+    """Drop the shadow catcher's barely-there rectangle, which shows as a box on a faceplate."""
+    image = bpy.data.images.load(str(path.resolve()))
+    pixels = np.empty(len(image.pixels), dtype=np.float32)
+    image.pixels.foreach_get(pixels)
+    pixels[3::4] = np.clip((pixels[3::4] - floor) / (1.0 - floor), 0.0, 1.0)
+    image.pixels.foreach_set(pixels)
+    image.filepath_raw = str(path.resolve())
+    image.file_format = "PNG"
+    image.save()
+    bpy.data.images.remove(image)
+
+
+def render_badge(name, rim_value, plate_value, out_dir, samples):
+    w, h = BADGE_PX
+    scene = reset_scene()
+    configure_render(scene, samples, w, h, True)
+    anodised = flat_material("anodised", (plate_value, plate_value * 1.08, plate_value * 1.3), 0.75, 0.38)
+    edge = flat_material("edge", (rim_value, rim_value * 1.03, rim_value * 1.09), 1.0, 0.25)
+    steel = flat_material("steel", (0.55, 0.56, 0.58), 1.0, 0.28)
+    dark = flat_material("slot", (0.01, 0.01, 0.01), 0.3, 0.7)
+    # Plate 5.0 x 0.86 units in a 5.12 x 0.96 frame: the margin is for the shadow.
+    plate_w, plate_h = 5.04, 0.86
+    slab("plate", plate_w, plate_h, 0.11, 0.11, 0.04, anodised)
+    rim("rim", plate_w, plate_h, 0.135, 0.11, 0.034, edge)
+    screw(-(plate_w / 2 - 0.26), 0.11, 0.135, steel, dark, 22)
+    screw(plate_w / 2 - 0.26, 0.11, 0.135, steel, dark, -41)
+    build_shadow_catcher()
+    build_camera(scene, w / 100.0)
+    badge_lights(scene)
+    render_to(scene, out_dir / f"{name}.png")
+    clear_faint_alpha(out_dir / f"{name}.png")
+
+
 def main():
     out_dir, samples, only = parse_args()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -447,6 +587,9 @@ def main():
             render_knob(name, rgb, out_dir, samples)
     if want("pointer", "knob_pointer"):
         render_pointer(out_dir, samples)
+    for name, (rim_value, plate_value) in BADGES.items():
+        if want("badges", name):
+            render_badge(name, rim_value, plate_value, out_dir, samples)
     for name, lit in BUTTONS.items():
         if want("buttons", name):
             render_button(name, lit, out_dir, samples)

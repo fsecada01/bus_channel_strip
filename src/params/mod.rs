@@ -28,6 +28,8 @@ pub use routing::RoutingParams;
 pub use sheen::SheenParams;
 pub use transformer::TransformerParams;
 pub use trims::TrimParams;
+#[cfg(feature = "gui")]
+pub use trims::TRIM_RANGE_DB;
 
 /// Module codes with trims: the seven slot modules, then Sheen.
 pub const TRIMMED: usize = 8;
@@ -116,6 +118,11 @@ pub struct BusChannelStripParams {
     #[cfg(feature = "gui")]
     #[persist = "ui-aids"]
     pub aids: Arc<AtomicU32>,
+
+    /// Which trim faders show their full ±24 dB rather than ±12 dB: one bit per module code.
+    #[cfg(feature = "gui")]
+    #[persist = "ui-trim-wide"]
+    pub trim_wide: Arc<AtomicU32>,
 }
 
 // Not derivable: the `gui` build seeds `editor_state` via `editor::default_state()`.
@@ -158,6 +165,8 @@ impl Default for BusChannelStripParams {
             meter_scale: Arc::new(AtomicU8::new(0)),
             #[cfg(feature = "gui")]
             aids: Arc::new(AtomicU32::new(0)),
+            #[cfg(feature = "gui")]
+            trim_wide: Arc::new(AtomicU32::new(0)),
         }
     }
 }

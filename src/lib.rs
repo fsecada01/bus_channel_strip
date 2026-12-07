@@ -12,13 +12,13 @@ mod detune;
 mod diagnostics;
 #[cfg(feature = "gui")]
 mod eq_curve;
-#[cfg(feature = "gui")]
-mod graph_popover;
 mod hysteresis;
 #[cfg(feature = "gui")]
 mod level_meter;
 #[cfg(any(feature = "gui", test))]
 mod metering;
+#[cfg(feature = "gui")]
+mod module_graph;
 mod oversampler;
 mod params;
 #[cfg(feature = "gui")]
@@ -125,6 +125,8 @@ mod resize_grip;
 mod styles;
 #[cfg(feature = "gui")]
 mod ui_assets;
+#[cfg(feature = "gui")]
+mod value_entry;
 
 /// Value of a smoothed parameter that is read once per block. Advances the smoother by the whole
 /// block: `next()` moves a single sample, so calling it per block stretched a 5 ms ramp over about
@@ -302,7 +304,7 @@ struct BusChannelStrip {
     analysis_requested: Arc<std::sync::atomic::AtomicBool>,
     /// audio → GUI: results of the last masking analysis.
     analysis_result: Arc<spectral::AnalysisResult>,
-    /// audio → GUI: signal before and after the module whose graph is open.
+    /// audio → GUI: signal before and after the module whose graph is on screen.
     #[cfg(feature = "gui")]
     taps: Arc<metering::Taps>,
     /// audio → GUI: levels, reduction and stereo correlation.
@@ -353,7 +355,7 @@ struct MeterStates {
 #[cfg(feature = "gui")]
 #[derive(Clone, Copy)]
 struct Watch {
-    /// Module code whose graph is open, or `TAP_NONE`.
+    /// Module code whose graph is on screen, or `TAP_NONE`.
     tapped: usize,
     /// The saved meter switches; `None` while no meter is on screen.
     meters: Option<u32>,

@@ -57,6 +57,14 @@ pub const IMAGES: &[UiImage] = &[
         bytes: include_bytes!("../assets/ui/api550_faceplate.png"),
     },
     UiImage {
+        key: "name_badge",
+        bytes: include_bytes!("../assets/ui/name_badge.png"),
+    },
+    UiImage {
+        key: "name_badge_hover",
+        bytes: include_bytes!("../assets/ui/name_badge_hover.png"),
+    },
+    UiImage {
         key: "buttercomp2_faceplate",
         bytes: include_bytes!("../assets/ui/buttercomp2_faceplate.png"),
     },
@@ -242,6 +250,9 @@ mod tests {
     /// Push-button sprites (FET ratio row), drawn about 46x29 css px.
     const BUTTON_SIZE: (u32, u32) = (128, 80);
 
+    /// Module name badges, drawn about 254x48 css px.
+    const BADGE_SIZE: (u32, u32) = (512, 96);
+
     /// Every module faceplate is stretched over the whole module card.
     const FACEPLATE_SIZE: (u32, u32) = (512, 1024);
 
@@ -251,6 +262,7 @@ mod tests {
     fn expected_size(key: &str) -> (u32, u32) {
         match key {
             "brand_plate" | "brand_plate_hover" | "brand_plate_active" => PLATE_SIZE,
+            "name_badge" | "name_badge_hover" => BADGE_SIZE,
             "fader_track_tall" => (56, 352),
             "fader_track_short" => (56, 208),
             "fader_track_wide" => (352, 56),

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2025-2026 Francis Secada
-//! The popover pictures of the modules that are not equalisers: what their settings do, drawn from
+//! The pictures of the modules that are not equalisers: what their settings do, drawn from
 //! [`crate::preview`]. A picture is measured again only when the settings behind it change, and the
 //! audio running through the module is shown on top where that says something.
 

@@ -208,7 +208,7 @@ fn create_knob_impl<'c, 'p, P, F>(
     label: &'static str,
     tooltip_id: &'static str,
     kind: crate::knob::KnobKind,
-    large: bool,
+    (large, precise): (bool, bool),
     params: &'p Arc<BusChannelStripParams>,
     param_map: F,
 ) where
@@ -223,10 +223,13 @@ fn create_knob_impl<'c, 'p, P, F>(
                 .height(Pixels(PARAM_LABEL_H))
                 .width(Stretch(1.0));
 
-            crate::knob::ParamKnob::new(cx, param_map(params), kind)
+            let knob = crate::knob::ParamKnob::new(cx, param_map(params), kind)
                 .width(Stretch(1.0))
                 .height(Auto)
                 .alignment(Alignment::TopCenter);
+            if precise {
+                crate::knob::Precise::precise(knob);
+            }
         })
         .class("param-control")
         .class("knob-control")
@@ -252,7 +255,15 @@ pub fn create_knob<'c, 'p, P, F>(
     P: Param + 'static,
     F: 'static + Clone + Copy + Send + Sync + Fn(&Arc<BusChannelStripParams>) -> &P,
 {
-    create_knob_impl(cx, label, tooltip_id, kind, false, params, param_map);
+    create_knob_impl(
+        cx,
+        label,
+        tooltip_id,
+        kind,
+        (false, false),
+        params,
+        param_map,
+    );
 }
 
 /// Same as [`create_knob`] but drawn larger, for the primary controls of a module.
@@ -268,7 +279,39 @@ pub fn create_big_knob<'c, 'p, P, F>(
     P: Param + 'static,
     F: 'static + Clone + Copy + Send + Sync + Fn(&Arc<BusChannelStripParams>) -> &P,
 {
-    create_knob_impl(cx, label, tooltip_id, kind, true, params, param_map);
+    create_knob_impl(
+        cx,
+        label,
+        tooltip_id,
+        kind,
+        (true, false),
+        params,
+        param_map,
+    );
+}
+
+/// [`create_knob`] with twice the drag distance, for a module's own view.
+pub fn create_precise_knob<'c, 'p, P, F>(
+    cx: &'c mut Context,
+    label: &'static str,
+    tooltip_id: &'static str,
+    kind: crate::knob::KnobKind,
+    params: &'p Arc<BusChannelStripParams>,
+    param_map: F,
+) where
+    'p: 'c,
+    P: Param + 'static,
+    F: 'static + Clone + Copy + Send + Sync + Fn(&Arc<BusChannelStripParams>) -> &P,
+{
+    create_knob_impl(
+        cx,
+        label,
+        tooltip_id,
+        kind,
+        (false, true),
+        params,
+        param_map,
+    );
 }
 
 /// Fader with a title above and a value read-out below (Phase 5 hardware look).
