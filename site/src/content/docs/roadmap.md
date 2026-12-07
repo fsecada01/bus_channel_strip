@@ -9,7 +9,7 @@ Every item below is implemented and shipped in the [v2.0.0-beta.2 pre-release](h
 Where the delivered version differs from the plan below:
 
 - **Oversampling is adaptive, not a flat 4×.** The saturation stages run at 4× below 88 kHz and 2× from 88.2 kHz up (see [ADR-0017](https://github.com/fsecada01/bus_channel_strip/blob/main/docs/adr/0017-cpu-policy-adaptive-oversampling-gated-metering.md)).
-- **The beta resizes in discrete zoom levels only** (75%, 100%, 125%, 150%, 200% of the 1300×860 base window). Free resizing came after it ([ADR-0019](https://github.com/fsecada01/bus_channel_strip/blob/main/docs/adr/0019-resizable-window.md)), with no locked aspect.
+- **Resizing is free, with no locked aspect,** from beta.2 ([ADR-0019](https://github.com/fsecada01/bus_channel_strip/blob/main/docs/adr/0019-resizable-window.md)). The zoom levels (75%, 100%, 125%, 150%, 200%) are a separate setting; beta.1 had only those.
 - **Linear Phase Pultec latency is 512 samples** at any sample rate.
 - **Still open before 2.0.0:** code signing, listening tests with outside listeners, and checks of the Daylight theme, 150%/200% zoom and long sessions.
 :::
@@ -41,7 +41,7 @@ The meme targets four specific perceptual artifacts. v2.0 fixes each:
 
 ## UI track (weeks 4-10)
 
-- [x] **Resizable window** (1100×750 to 2400×1400, locked aspect) with HiDPI awareness — currently locked at 1300×860.
+- [x] **Resizable window** (planned as 1100×750 to 2400×1400, locked aspect) with HiDPI awareness.
 - [x] **Preset system** — 20 factory presets across genres, browser UI with categories, user save/load to `~/Documents/Bus Channel Strip/Presets/`, current-preset name in chassis header with diff indicator.
 - [x] **Per-module inline metering** — tiny reactive spectrum strip atop each EQ module, consistent GR meters on compressors, saturation meters on Transformer / Punch / Sheen WARMTH.
 - [x] **Visual polish pass** — typography rhythm, spacing rhythm, knob spring-back micro-interactions, follow-cursor value tooltips during drag, custom SVG icon set replacing Unicode glyphs.

@@ -56,14 +56,14 @@ New in beta.2:
 - **Trims and meters on every module:** `IN` and `OUT` gain faders with level meters on each card, plus `LINK`, and `IN`/`OUT` strips with meters at the ends of the rack.
 - **Detailed module view:** click a module's name plate for its graph, long faders and every control with larger knobs.
 - **Resizable window and rack scrolling,** and a new input gain ahead of the first module.
-- **Compressor fixes:** Classic is now Airwindows ButterComp2 and `MIX` and `SC HP` now work on the models where they did nothing.
+- **Compressor changes:** Classic is now Airwindows ButterComp2, and `MIX` and `SC HP` work on the models where they did nothing. **Existing sessions that use the compressor can sound different,** and a saved Classic Output value now means something else, so back up your sessions and read the [changelog](https://fsecada01.github.io/bus_channel_strip/changelog/) first.
 
 From beta.1:
 
 - **Hardware-style GUI:** faceplates, knobs and faders rendered in Blender for every module.
 - **Presets:** 20 factory presets, a browser, and user save/load.
 - **Zoom levels and themes:** 75% to 200% zoom, plus a Daylight theme.
-- **Rebuilt sound engine:** TPT state-variable EQ filters, a Linear Phase Pultec, hysteresis-modeled saturation, stereo micro-detuning, Airwindows ButterComp2 as the Classic compressor and Punch true-peak detection.
+- **Rebuilt sound engine:** TPT state-variable EQ filters, a Linear Phase Pultec, hysteresis-modeled saturation, stereo micro-detuning and Punch true-peak detection.
 - **Faster:** a polyphase oversampler cut full-chain CPU about 3x in our benchmark.
 - **Installers:** Windows MSI and macOS pkg, unsigned for now.
 
@@ -109,7 +109,7 @@ The seven-slot rack got a ground-up UX overhaul:
 
 ## Coming in v2.0
 
-**Status:** v2.0.0-beta.2 is out. Everything below is implemented except macOS code signing and notarization, which is waiting on certificates. Still open before 2.0.0: signing, listening tests, and checks of the Daylight theme, 150%/200% zoom and long sessions. Resizing ships as discrete zoom levels (75% to 200%), and saturation oversampling is adaptive (4x below 88 kHz, 2x from 88.2 kHz up).
+**Status:** v2.0.0-beta.2 is out. Everything below is implemented except macOS code signing and notarization, which is waiting on certificates. Still open before 2.0.0: signing, listening tests, and checks of the Daylight theme, 150%/200% zoom and long sessions. From beta.2 the window resizes freely, separately from the zoom levels (75% to 200%), and saturation oversampling is adaptive (4x below 88 kHz, 2x from 88.2 kHz up).
 
 Theme: **"Stop sounding digital."** A perceived-quality release targeting the four artifacts that read as "digital" to a trained ear — top-octave aliasing, midrange phase smear, lifeless memoryless saturation, and overly-precise stereo imaging. ~3-month scope. Full requirements in [`docs/V2_ROADMAP.md`](docs/V2_ROADMAP.md).
 
@@ -125,7 +125,7 @@ Theme: **"Stop sounding digital."** A perceived-quality release targeting the fo
 
 ### UI track (weeks 4-10)
 
-- [x] **Resizable window** (1100×750 to 2400×1400, locked aspect) with HiDPI awareness — currently locked at 1300×860.
+- [x] **Resizable window** with HiDPI awareness. Planned as 1100×750 to 2400×1400 with a locked aspect; delivered in beta.2 as free resizing with no locked aspect.
 - [x] **Preset system** — 20 factory presets across genres (rock drum bus, pop vocal bus, hip-hop master, jazz acoustic, EDM master, podcast voice, classical orchestra, etc.), browser UI with categories, user save/load to `~/Documents/Bus Channel Strip/Presets/`, current-preset name in chassis header with diff indicator.
 - [x] **Per-module inline metering** — tiny reactive spectrum strip atop each EQ module, consistent GR meters on compressors, saturation meters on Transformer / Punch / Sheen WARMTH.
 - [x] **Visual polish pass** — typography rhythm (12/14/16/20/24px scale), spacing rhythm (4/8/12/16/24px grid), knob spring-back micro-interactions, follow-cursor value tooltips during drag, custom SVG icon set replacing Unicode glyphs.

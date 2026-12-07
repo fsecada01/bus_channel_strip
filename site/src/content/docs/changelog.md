@@ -7,10 +7,10 @@ For full release notes, binaries, and platform-specific archives, see the [GitHu
 
 ---
 
-## v2.0.0-beta.2 — 2026-12-06
+## v2.0.0-beta.2 — 2026-12-07
 
 :::caution[Pre-release]
-The second public beta of v2.0.0, published as a [GitHub pre-release](https://github.com/fsecada01/bus_channel_strip/releases/tag/v2.0.0-beta.2). 24 parameter IDs were added (187 in all) and none changed, so v1.0 and beta.1 sessions load unchanged.
+The second public beta of v2.0.0, published as a [GitHub pre-release](https://github.com/fsecada01/bus_channel_strip/releases/tag/v2.0.0-beta.2). 25 parameter IDs were added since beta.1 (the 24 module trims and `input_gain`, 187 in all) and none changed, so v1.0 and beta.1 sessions load, but some sound different, so back up your sessions before opening them with this build. That includes sessions that use the Classic compressor (the default), a compressor Dry/Wet below full on the other models, or Punch Soft mode, and sessions at 44.1 or 48 kHz with a saturation stage switched off (details below). The installers are unsigned.
 :::
 
 - **Resizable window.** Drag the grip in the bottom right corner, or let the host resize the window. The size is saved with the session and is separate from the zoom level.

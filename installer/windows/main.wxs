@@ -32,7 +32,11 @@
 
     <SummaryInformation Description="Bus Channel Strip VST3/CLAP plugin installer" />
 
+    <!-- CI drops the pre-release suffix from the MSI version, so every 2.0.0 beta
+         and 2.0.0 itself share one version number. Without this, installing one
+         over another leaves two installed entries. -->
     <MajorUpgrade
+      AllowSameVersionUpgrades="yes"
       DowngradeErrorMessage="A newer version of Bus Channel Strip is already installed." />
 
     <MediaTemplate EmbedCab="yes" />
