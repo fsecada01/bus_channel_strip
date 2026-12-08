@@ -1081,13 +1081,19 @@ mod tests {
         plugin: BusChannelStrip,
         ctx: TestContext,
         position: usize,
+        /// Everything fed so far, to line the input up with the delayed output.
+        fed: Vec<f32>,
     }
 
     impl Rig {
         fn new(params: &str) -> Self {
+            Self::at(48_000.0, params)
+        }
+
+        /// `new` at another sample rate; the tone helpers below still assume 48 kHz.
+        fn at(sr: f32, params: &str) -> Self {
             use nice_plug::prelude::*;
 
-            let sr = 48_000.0;
             let mut plugin = BusChannelStrip::default();
             let config = BufferConfig {
                 sample_rate: sr,
@@ -1105,6 +1111,7 @@ mod tests {
                 plugin,
                 ctx,
                 position: 0,
+                fed: Vec::new(),
             }
         }
 
@@ -1124,7 +1131,8 @@ mod tests {
             }
         }
 
-        /// Process one block and return `(input, output)` of the left channel.
+        /// Process one block and return `(input, output)` of the left channel, where `input`
+        /// is what that output block was made from: the tone delayed by the reported latency.
         fn block(&mut self) -> (Vec<f32>, Vec<f32>) {
             self.block_at(0.1)
         }
@@ -1157,7 +1165,13 @@ mod tests {
             };
             self.plugin.process(&mut main, &mut aux, &mut self.ctx);
             drop(main);
-            (input, l)
+            self.fed.extend_from_slice(&input);
+            let latency = self.plugin.reported_latency as usize;
+            let start = self.fed.len() - RIG_BLOCK;
+            let aligned = (start..self.fed.len())
+                .map(|n| n.checked_sub(latency).map_or(0.0, |m| self.fed[m]))
+                .collect();
+            (aligned, l)
         }
 
         fn run(&mut self, blocks: usize) -> (Vec<f32>, Vec<f32>) {
@@ -1470,7 +1484,7 @@ mod tests {
     fn test_fet_dry_signal_is_latency_matched() {
         use crate::buttercomp2::ButterComp2Model::Fet;
 
-        let latency = crate::oversampler::Oversampler::new_at_factor(4, 1).latency_samples();
+        let latency = crate::oversampler::Oversampler::new_saturation(4).latency_samples();
         let (input, dry) = run_comp_model(Fet, 0.0, 20.0, 1000.0);
         // The tone is continuous across blocks, so compare against its delayed self.
         let start = 199 * 256;
@@ -1567,7 +1581,9 @@ mod tests {
         rig.run(4);
         rig.set("api5500_trim_out", 24.0);
         let (input, output) = rig.block();
-        let first = (8..16).fold(0.0_f32, |max, i| max.max((output[i] / input[i]).abs()));
+        let latency = rig.plugin.reported_latency as usize;
+        let first = (latency + 8..latency + 16)
+            .fold(0.0_f32, |max, i| max.max((output[i] / input[i]).abs()));
         assert!(first < db(1.0), "stepped to {first}");
         let (input, output) = rig.run(8);
         assert_scaled(&input, &output, 24.0);
@@ -1643,5 +1659,163 @@ mod tests {
             (sheen / db(12.0) - 1.0).abs() < 0.01,
             "sheen trim gave {sheen}"
         );
+    }
+
+    /// Where the response to an impulse peaks, in samples after it.
+    fn impulse_delay(rig: &mut Rig) -> usize {
+        use nice_plug::prelude::*;
+
+        let mut response = [Vec::new(), Vec::new()];
+        // Silent blocks first so parameter changes and ramps have settled.
+        for block in 0..32 {
+            let mut l = vec![0.0_f32; RIG_BLOCK];
+            if block == 16 {
+                l[0] = 0.001;
+            }
+            let mut r = l.clone();
+            let mut main = Buffer::default();
+            // SAFETY: the slices outlive the buffer, which is dropped before they are read.
+            unsafe {
+                main.set_slices(RIG_BLOCK, |ss| {
+                    ss.clear();
+                    ss.push(&mut l);
+                    ss.push(&mut r);
+                });
+            }
+            let mut aux = AuxiliaryBuffers {
+                inputs: &mut [],
+                outputs: &mut [],
+            };
+            rig.plugin.process(&mut main, &mut aux, &mut rig.ctx);
+            drop(main);
+            if block >= 16 {
+                response[0].extend(l);
+                response[1].extend(r);
+            }
+        }
+        let [left, right] = response.map(|channel| {
+            channel
+                .iter()
+                .enumerate()
+                .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+                .map_or(0, |(n, _)| n)
+        });
+        assert_eq!(left, right, "the channels must stay aligned");
+        left
+    }
+
+    /// Issue #74: the host is told the delay the audio really has, and the saturation
+    /// stages' share of it does not move when modules are engaged, removed or bypassed.
+    #[cfg(all(
+        feature = "pultec",
+        feature = "transformer",
+        feature = "buttercomp2",
+        feature = "sheen",
+        feature = "punch"
+    ))]
+    #[test]
+    fn test_reported_latency_matches_measured_delay() {
+        const FET: f32 = 3.0;
+        const EMPTY: f32 = 7.0;
+        for (sr, saturation) in [(48_000.0_f32, 85_usize), (96_000.0, 55)] {
+            // Bits: Pultec, Transformer, FET, Sheen; then where they sit.
+            for engaged in 0..16_u32 {
+                for placement in ["in the rack", "out of the rack", "global bypass"] {
+                    for with_fir_and_punch in [false, true] {
+                        let mut rig = Rig::at(sr, "");
+                        let off = |bit: u32| f32::from(u8::from(engaged & bit == 0));
+                        rig.set("pultec_bypass", off(1));
+                        rig.set("transformer_bypass", off(2));
+                        rig.set("comp_model", FET);
+                        rig.set("comp_bypass", off(4));
+                        rig.set("sheen_bypass", off(8));
+                        if with_fir_and_punch {
+                            rig.set("pultec_linear_phase", 1.0);
+                            rig.set("punch_bypass", 0.0);
+                        }
+                        if placement == "out of the rack" {
+                            for slot in 1..=7 {
+                                rig.set(&format!("module_order_{slot}"), EMPTY);
+                            }
+                        }
+                        if placement == "global bypass" {
+                            rig.set("global_bypass", 1.0);
+                        }
+                        let measured = impulse_delay(&mut rig);
+                        let reported = rig.plugin.reported_latency as usize;
+                        let case = format!(
+                            "{sr} Hz, engaged {engaged:04b}, {placement},                              linear phase and Punch {with_fir_and_punch}"
+                        );
+                        assert_eq!(measured, reported, "{case}");
+                        let extra = if with_fir_and_punch {
+                            crate::pultec::LINEAR_PHASE_LATENCY
+                                + crate::punch::PUNCH_LATENCY_SAMPLES
+                        } else {
+                            0
+                        };
+                        assert_eq!(reported, saturation + extra, "{case}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Issue #74: switching a module, the compressor model or the whole plugin during
+    /// playback leaves no gap or jump. Every engaged stage here is set flat (the 0.1 tone is
+    /// far below the FET's threshold), so the output has to stay the delayed tone throughout.
+    #[cfg(all(
+        feature = "pultec",
+        feature = "transformer",
+        feature = "buttercomp2",
+        feature = "sheen"
+    ))]
+    #[test]
+    fn test_toggling_does_not_disturb_the_audio() {
+        const FET: f32 = 3.0;
+        let mut rig = Rig::new(r#""sheen_bypass": {"bool": true}"#);
+        for (id, value) in [
+            ("comp_model", FET),
+            ("comp_bypass", 0.0),
+            ("comp_fet_input", 0.0),
+            ("comp_fet_output", 0.0),
+            ("pultec_bypass", 0.0),
+            ("pultec_tube_drive", 0.0),
+            ("transformer_bypass", 0.0),
+            ("transformer_input_drive", 0.0),
+            ("transformer_input_saturation", 0.0),
+            ("transformer_output_drive", 0.0),
+            ("transformer_output_saturation", 0.0),
+            ("transformer_low_response", 0.0),
+            ("transformer_high_response", 0.0),
+            ("transformer_compression", 0.0),
+        ] {
+            rig.set(id, value);
+        }
+        let assert_flat = |rig: &mut Rig, after: &str| {
+            for _ in 0..4 {
+                let (want, got) = rig.block();
+                for (n, (w, g)) in want.iter().zip(&got).enumerate() {
+                    assert!((w - g).abs() < 2e-3, "{after}, sample {n}: {g} for {w}");
+                }
+            }
+        };
+        rig.run(64);
+        assert_flat(&mut rig, "settled");
+        // Each switch starts off, so on and then off is there and back.
+        for id in [
+            "comp_bypass",
+            "pultec_bypass",
+            "transformer_bypass",
+            "global_bypass",
+        ] {
+            for value in [1.0, 0.0] {
+                rig.set(id, value);
+                assert_flat(&mut rig, &format!("{id} = {value}"));
+            }
+        }
+        for model in [0.0, FET] {
+            rig.set("comp_model", model);
+            assert_flat(&mut rig, &format!("comp_model = {model}"));
+        }
     }
 }

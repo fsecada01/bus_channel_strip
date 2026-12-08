@@ -46,7 +46,7 @@ const LP_HOP: usize = 256;
 /// Overlap-save FFT size. Must be ≥ `LP_HOP + LINEAR_PHASE_TAPS − 1`.
 const LP_FFT: usize = 1024;
 /// Total latency reported to the host when linear-phase mode is engaged.
-const LINEAR_PHASE_LATENCY: usize = LP_HOP + (LINEAR_PHASE_TAPS - 1) / 2;
+pub(crate) const LINEAR_PHASE_LATENCY: usize = LP_HOP + (LINEAR_PHASE_TAPS - 1) / 2;
 /// Frequency-sampling grid for kernel design. Finer than the kernel itself
 /// so the zero-phase impulse response is well resolved before truncation.
 const LP_DESIGN_FFT: usize = 4096;
@@ -344,7 +344,7 @@ impl PultecEQ {
         // Oversamplers are used inline (one sample in → one sample out), so
         // `max_block_size = 1` keeps their scratch buffers at 16 samples.
         let os_factor = saturation_os_factor(sample_rate);
-        let make_os = || Oversampler::new_at_factor(os_factor, 1);
+        let make_os = || Oversampler::new_saturation(os_factor);
         let flat = || [TptSvf::flat(), TptSvf::flat()];
 
         let mut detune_rng = DetuneRng::seed_from_entropy();
@@ -761,27 +761,35 @@ impl PultecEQ {
         }
     }
 
-    /// Per-block bookkeeping, called by the host once per processed block whether or not this
-    /// module ran: a block that fed nothing leaves the tube's delayed-dry rings stale, so they
-    /// are not read back when it returns. See [`SatDryPath::end_block`].
+    /// Per-block bookkeeping, called by the host once per processed block. A bypassed or absent
+    /// module still feeds its delayed-dry rings through `process_bypassed` (ADR-0020); a block
+    /// that fed nothing leaves them stale, so they are not read back. See [`SatDryPath::end_block`].
     pub fn end_block(&mut self) {
         for d in &mut self.tube_dry {
             d.end_block();
         }
     }
 
-    /// Bypass path. In minimum-phase mode this is a no-op. In linear-phase
-    /// mode the module still owes the host `LINEAR_PHASE_LATENCY` samples of
-    /// delay, so the dry signal is delayed by exactly that amount while the
-    /// convolver keeps running, ready to un-bypass with a warm history.
+    /// Bypass path. The module still owes the host its tube stage's delay
+    /// (ADR-0020), plus `LINEAR_PHASE_LATENCY` samples in linear-phase mode,
+    /// so the dry signal is delayed by exactly that much. In linear-phase mode
+    /// the convolver keeps running, ready to un-bypass with a warm history.
     ///
     /// Also called (see `sync_latency` in `lib.rs`) when Pultec isn't
-    /// an active chain slot at all — ADR-0011. Keeps the FIR draining so the
-    /// signal always carries the delay the plugin reported to the host.
+    /// an active chain slot at all — ADR-0011. Keeps the delays draining so the
+    /// signal always carries what the plugin reported to the host.
     pub fn process_bypassed(&mut self, buffer: &mut Buffer) {
-        if !self.linear_phase {
-            return;
+        if self.linear_phase {
+            self.delay_linear_phase(buffer);
         }
+        for (dry, channel) in self.tube_dry.iter_mut().zip(buffer.as_slice().iter_mut()) {
+            for sample in channel.iter_mut() {
+                *sample = dry.drain(*sample);
+            }
+        }
+    }
+
+    fn delay_linear_phase(&mut self, buffer: &mut Buffer) {
         self.redesign_kernel_if_dirty();
         for mut samples in buffer.iter_samples() {
             let mut iter = samples.iter_mut();
@@ -1120,41 +1128,38 @@ mod tests {
 
     /// Linear phase means a symmetric impulse response centred on the
     /// reported latency — that is the whole definition of the mode. With the tube
-    /// stage off it still delays the signal by its oversampler latency (16.5 samples at
-    /// 48 kHz, a half-sample interpolated by the delayed-dry path), so the centre sits at
-    /// `LINEAR_PHASE_LATENCY + 16.5` and the response is symmetric about that half-sample point.
+    /// stage off it still delays the signal by its oversampler latency (17 samples at
+    /// 48 kHz), so the centre sits at `LINEAR_PHASE_LATENCY + 17`.
     #[test]
     fn test_pultec_linear_phase_impulse_is_symmetric_about_latency() {
         let mut eq = PultecEQ::new(48_000.0);
         eq.set_linear_phase(true);
         set_mastering_curve(&mut eq);
         let tube = eq.tube_os_l.latency_samples();
-        assert_eq!(tube, 16.5, "test assumes the 4x tube latency at 48 kHz");
+        assert_eq!(tube, 17.0, "test assumes the 4x tube latency at 48 kHz");
         let out = run_stereo(&mut eq, &impulse(4096), false);
 
-        // Centre between samples `lo` and `lo + 1`.
-        let lo = LINEAR_PHASE_LATENCY + 16;
+        let centre = LINEAR_PHASE_LATENCY + 17;
         let peak = out.iter().fold(0.0_f32, |a, &x| a.max(x.abs()));
         let peak_idx = out
             .iter()
             .position(|&x| x.abs() == peak)
             .expect("non-empty");
-        assert!(
-            peak_idx == lo || peak_idx == lo + 1,
-            "impulse peak must land on the reported latency plus the tube stage's latency,              got {peak_idx}"
+        assert_eq!(
+            peak_idx, centre,
+            "impulse peak must land on the reported latency plus the tube stage's latency"
         );
 
         let mut asym = 0.0_f32;
-        for k in 0..=LINEAR_PHASE_LATENCY {
-            asym = asym.max((out[lo + 1 + k] - out[lo - k]).abs());
+        for k in 1..=LINEAR_PHASE_LATENCY {
+            asym = asym.max((out[centre + k] - out[centre - k]).abs());
         }
         assert!(
             asym < 1.0e-5 * peak.max(1.0),
             "impulse response is not symmetric: max asymmetry {asym:e}"
         );
-        // Nothing may arrive before the kernel's first tap (plus the dry path's earliest tap,
-        // 15 samples of delay minus the 1.5-sample half-width of its interpolator).
-        let pre = out[..LINEAR_PHASE_LATENCY - (LINEAR_PHASE_TAPS - 1) / 2 + 15]
+        // Nothing may arrive before the kernel's first tap, delayed by the tube stage.
+        let pre = out[..LINEAR_PHASE_LATENCY - (LINEAR_PHASE_TAPS - 1) / 2 + 17]
             .iter()
             .fold(0.0_f32, |a, &x| a.max(x.abs()));
         assert!(pre < 1.0e-6, "pre-echo before kernel start: {pre:e}");
@@ -1162,7 +1167,7 @@ mod tests {
 
     /// Minimum-phase mode must be unaffected by the linear-phase machinery:
     /// the EQ itself has zero latency, so the response lands at the tube stage's own
-    /// oversampler latency (16.5 samples at 48 kHz) and not at the 512-sample linear-phase one.
+    /// oversampler latency (17 samples at 48 kHz) and not at the 512-sample linear-phase one.
     #[test]
     fn test_pultec_minimum_phase_mode_is_zero_latency() {
         let mut eq = PultecEQ::new(48_000.0);
@@ -1209,8 +1214,8 @@ mod tests {
         );
     }
 
-    /// Bypass in linear-phase mode must be a pure delay of exactly the
-    /// reported latency — otherwise toggling bypass shifts the track.
+    /// Bypass must be a pure delay of exactly the module's share of the
+    /// reported latency, otherwise toggling bypass shifts the track.
     #[test]
     fn test_pultec_linear_phase_bypass_is_pure_latency_delay() {
         let mut eq = PultecEQ::new(48_000.0);
@@ -1218,16 +1223,18 @@ mod tests {
         set_mastering_curve(&mut eq);
         let out = run_stereo(&mut eq, &impulse(2048), true);
         for (i, &y) in out.iter().enumerate() {
-            if i == LINEAR_PHASE_LATENCY {
+            if i == LINEAR_PHASE_LATENCY + 17 {
                 assert!((y - 1.0).abs() < 1.0e-6, "delayed impulse amplitude {y}");
             } else {
                 assert!(y.abs() < 1.0e-7, "bypass leaked {y:e} at sample {i}");
             }
         }
-        // Minimum-phase bypass is a no-op on the buffer.
+        // Minimum-phase bypass carries the tube stage's delay alone.
         let mut eq = PultecEQ::new(48_000.0);
         let out = run_stereo(&mut eq, &impulse(256), true);
-        assert!((out[0] - 1.0).abs() < 1.0e-7 && out[1..].iter().all(|&y| y == 0.0));
+        for (i, &y) in out.iter().enumerate() {
+            assert_eq!(y, if i == 17 { 1.0 } else { 0.0 }, "sample {i}");
+        }
     }
 
     /// The tube stage is a nonlinearity and cannot be linear-phase; it must
@@ -1305,7 +1312,7 @@ mod tests {
         );
         // Run 2048 samples of a sine at ~0.3·Nyquist directly through the
         // oversampled saturation block.
-        let mut os = Oversampler::new_at_factor(PULTEC_TUBE_OS_MAX, 1);
+        let mut os = Oversampler::new_saturation(PULTEC_TUBE_OS_MAX);
         let mut scratch = [0.0_f32; PULTEC_TUBE_OS_MAX];
         let drive_amount = eq.tube_drive * 0.3;
         let scale = 1.0 + drive_amount * 0.2;

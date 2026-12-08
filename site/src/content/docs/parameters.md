@@ -17,13 +17,25 @@ A fresh instance starts with every slot module bypassed: `eq_bypass`, `comp_bypa
 
 ---
 
+## Latency
+
+The plugin tells the host how much it delays the audio, so delay compensation keeps it aligned with the rest of the session.
+
+| Source | Samples | When |
+|---|---|---|
+| Saturation oversampling | 85 below 88.2 kHz, 55 from there up | always |
+| Pultec Linear Phase | 512 | while the switch is on |
+| Punch | fixed alignment delay | while Punch is not bypassed |
+
+The saturation figure does not change when you bypass, remove or switch modules, so those never move the audio in time. Dragging a module to another place in the rack during playback can still be heard briefly.
+
 ## Global
 
 | Parameter Name | ID | Range | Default | Unit | Notes |
 |---------------|-----|-------|---------|------|-------|
 | Input Gain | `input_gain` | -30 to +30 | 0 | dB | Trim ahead of the first module (the `IN` strip). Stored as linear, displayed as dB. Logarithmic smoothing (50 ms). Sessions and presets saved without it load at 0 dB. Auto Gain corrects by at most about ±18 dB, so a larger trim is only partly compensated |
 | Gain | `gain` | -30 to +30 | 0 | dB | Master output gain, the last stage of the chain (the `OUT` strip). Stored as linear, displayed as dB. Logarithmic smoothing (50 ms) |
-| Bypass | `global_bypass` | on/off | off | — | Passes audio through without running any module, Sheen included, and without Input Gain or Gain. The latency reported to the host (Pultec linear phase, Punch) is held. The saturation oversampler delay is not reported and not held, so toggling bypass moves the signal by that much: about 16.5 samples (11 from 88.2 kHz up) each for Sheen, an engaged Pultec and an engaged 1176 FET compressor, and twice that for an engaged Transformer. With default settings only Sheen contributes |
+| Bypass | `global_bypass` | on/off | off | — | Passes audio through without running any module, Sheen included, and without Input Gain or Gain. The latency reported to the host is held, so toggling bypass does not move the signal in time |
 | Auto Gain | `global_auto_gain` | on/off | off | — | Measures the RMS level after Input Gain and again after the slot modules, smooths that correction, and undoes Input Gain as it moves, so the output matches the level before Input Gain. Sheen sits after the second measurement, so its lift and its trims are not compensated away. The slot modules' trims are inside it, so they are. The correction is limited to about ±18 dB and is applied after Sheen, before the master Gain |
 
 ---

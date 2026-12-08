@@ -315,6 +315,12 @@ pub struct Oversampler {
     /// Empty (no allocation) for an `Oversampler` built via
     /// `new_upsample_only` — such an instance must never call `downsample`.
     downsample_buffer: Vec<f32>,
+    /// Set by [`Oversampler::new_saturation`]: pad the round trip to whole base-rate samples.
+    whole_sample_latency: bool,
+    /// Oversampled samples of delay added ahead of the downsampler; 0 unless padding.
+    pad: usize,
+    /// The last `pad` samples of the previous frame.
+    pad_state: [f32; 1 << MAX_OS_STAGES],
 }
 
 impl Oversampler {
@@ -347,6 +353,9 @@ impl Oversampler {
             } else {
                 Vec::new()
             },
+            whole_sample_latency: false,
+            pad: 0,
+            pad_state: [0.0; 1 << MAX_OS_STAGES],
         }
     }
 
@@ -378,6 +387,16 @@ impl Oversampler {
         os
     }
 
+    /// For the inline saturation stages: like `new_at_factor` for one sample at a time, with
+    /// the round trip padded to a whole number of base-rate samples (17 instead of 16.5 at 4x;
+    /// 2x is 11 already), so the plugin can report it to the host exactly.
+    pub fn new_saturation(factor: usize) -> Self {
+        let mut os = Self::new_at_factor(factor, 1);
+        os.whole_sample_latency = true;
+        os.update_pad();
+        os
+    }
+
     /// Like `new_at_factor`, but for a caller that will only ever call
     /// `upsample()` (e.g. a metering tap) — skips the downsample buffer.
     /// Calling `downsample()` on the result panics (empty buffer).
@@ -402,6 +421,16 @@ impl Oversampler {
         }
         self.factor = factor;
         self.num_stages = new_num_stages;
+        self.update_pad();
+    }
+
+    fn update_pad(&mut self) {
+        self.pad = if self.whole_sample_latency && self.num_stages > 0 {
+            let cascade = self.cascade_latency();
+            ((cascade.ceil() - cascade) * (1 << self.num_stages) as f32).round() as usize
+        } else {
+            0
+        };
     }
 
     fn reset_stages(&mut self) {
@@ -410,11 +439,18 @@ impl Oversampler {
         }
         self.steep_up.reset();
         self.steep_down.reset();
+        self.pad_state = [0.0; 1 << MAX_OS_STAGES];
     }
 
     /// Group delay of an `upsample` → `downsample` round trip at the current factor, in
-    /// base-rate samples. Fractional at 4× and above (e.g. 16.5 for the standard 4× cascade).
+    /// base-rate samples, including any padding. Fractional at 4× and above without it (e.g.
+    /// 16.5 for the standard 4× cascade).
     pub fn latency_samples(&self) -> f32 {
+        self.cascade_latency() + self.pad as f32 / (1 << self.num_stages) as f32
+    }
+
+    /// The halfband cascade's own share of [`Self::latency_samples`].
+    fn cascade_latency(&self) -> f32 {
         if self.num_stages == 0 {
             return 0.0;
         }
@@ -499,6 +535,13 @@ impl Oversampler {
     /// Downsample `factor` input samples to a single output sample.
     #[inline]
     pub fn downsample(&mut self, processed: &[f32], idx: usize) -> f32 {
+        let mut padded = [0.0_f32; 1 << MAX_OS_STAGES];
+        let processed = if self.pad == 0 {
+            processed
+        } else {
+            self.delay_frame(processed, &mut padded);
+            &padded[..self.factor]
+        };
         let result = match self.num_stages {
             0 => processed[0],
             1 => self.downsample_cascade::<1, 2>(processed),
@@ -508,6 +551,15 @@ impl Oversampler {
         };
         self.downsample_buffer[idx] = result;
         result
+    }
+
+    /// Write `processed`, delayed by `pad` oversampled samples, to `out`.
+    #[inline]
+    fn delay_frame(&mut self, processed: &[f32], out: &mut [f32; 1 << MAX_OS_STAGES]) {
+        let (pad, factor) = (self.pad, self.factor);
+        out[..pad].copy_from_slice(&self.pad_state[..pad]);
+        out[pad..factor].copy_from_slice(&processed[..factor - pad]);
+        self.pad_state[..pad].copy_from_slice(&processed[factor - pad..factor]);
     }
 
     /// Mirror of [`Self::upsample_cascade`]; `processed` holds `F` samples (missing ones read as 0).
@@ -573,6 +625,12 @@ impl Oversampler {
             self.downsample(&frame[..factor], 0);
         }
     }
+}
+
+/// Delay of one inline saturation pass at `sample_rate`, in whole samples. Allocates, so call
+/// it from `initialize`, not from the audio thread.
+pub fn saturation_pass_latency(sample_rate: f32) -> u32 {
+    Oversampler::new_saturation(saturation_os_factor(sample_rate)).latency_samples() as u32
 }
 
 /// The pre-polyphase implementation (dense circular-buffer convolution, single accumulator),
@@ -984,6 +1042,54 @@ mod tests {
                 let (a, b) = (step(&mut run, sig(n)), step(&mut primed, sig(n)));
                 assert!((a - b).abs() < 1e-6, "{factor}x sample {n}: {a} vs {b}");
             }
+        }
+    }
+
+    #[test]
+    fn test_saturation_oversampler_delays_by_whole_samples() {
+        for (factor, latency) in [(2_usize, 11.0_f32), (4, 17.0)] {
+            let mut os = Oversampler::new_saturation(factor);
+            assert_eq!(os.latency_samples(), latency, "{factor}x");
+            let mut frame = vec![0.0_f32; factor];
+            let (mut sum, mut moment) = (0.0_f64, 0.0_f64);
+            for n in 0..128 {
+                let x = if n == 0 { 1.0 } else { 0.0 };
+                frame.copy_from_slice(os.upsample(x, 0));
+                let y = f64::from(os.downsample(&frame, 0));
+                sum += y;
+                moment += n as f64 * y;
+            }
+            let centroid = (moment / sum) as f32;
+            assert!(
+                (centroid - latency).abs() < 0.01,
+                "{factor}x: latency_samples() = {latency} but group delay is {centroid}"
+            );
+        }
+    }
+
+    /// The padding is state too: `prime` has to restore it, and `reset` clear it.
+    #[test]
+    fn test_prime_restores_the_padding() {
+        let signal = |n: usize| (n as f32 * 0.31).sin();
+        let mut run = Oversampler::new_saturation(4);
+        let mut primed = Oversampler::new_saturation(4);
+        let round_trip = |os: &mut Oversampler, x: f32| {
+            let mut frame = [0.0_f32; 4];
+            frame.copy_from_slice(os.upsample(x, 0));
+            os.downsample(&frame, 0)
+        };
+        for n in 0..200 {
+            round_trip(&mut run, signal(n));
+            round_trip(&mut primed, -1.0);
+        }
+        let len = 2 * run.latency_samples() as usize + 2;
+        primed.prime((200 - len..200).map(signal));
+        for n in 200..264 {
+            assert_eq!(
+                round_trip(&mut run, signal(n)),
+                round_trip(&mut primed, signal(n)),
+                "sample {n}"
+            );
         }
     }
 

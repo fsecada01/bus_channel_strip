@@ -30,7 +30,7 @@ The Phase 2 profile (design-cpu-performance.md, section 4) showed the oversample
 
 **Harder:** The v2.0 "4x floor" now has a documented exception; the `*_OS_MAX` scratch-size constants (all defined from `oversampler::SATURATION_OS_MAX_FACTOR`) mean "maximum", not "the factor". Code that indexes scratch arrays must use the run-time factor (`os.factor()`, read before `upsample`), not the constant.
 
-**Different:** Output at 88.2 kHz and above differs slightly from the previous 4x build (aliasing floor moves; the 23-tap halfband's passband behaviour dominates the measured residue in both). Saved sessions are unaffected in structure. Reported latency is unchanged: the inline saturation oversamplers never contributed to it.
+**Different:** Output at 88.2 kHz and above differs slightly from the previous 4x build (aliasing floor moves; the 23-tap halfband's passband behaviour dominates the measured residue in both). Saved sessions are unaffected in structure. Reported latency is unchanged: the inline saturation oversamplers never contributed to it. (Superseded by ADR-0020: they are now reported, and padded to whole samples.)
 
 **Unchanged:** No parameter IDs changed. 44.1/48 kHz behaviour is bit-identical to before this ADR.
 

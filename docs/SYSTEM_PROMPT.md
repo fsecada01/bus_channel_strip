@@ -153,7 +153,7 @@ Use ring buffers or lock-free queues if deferred work is needed.
 - Phase-coherent stereo processing - left/right must be processed identically unless intentionally decorrelated
 - No magic numbers in DSP math - name constants with intent (e.g., `const CEILING_DB: f32 = -0.3`)
 - Never write MXCSR from module code: nice-plug's `unsafe_flush_denormals` already sets flush-to-zero around `process()`
-- A stage that is switched off must stay latency-matched (`SatDryPath` in `src/saturation_xfade.rs`); an undelayed early return clicks when a knob crosses the threshold (ADR-0017)
+- A stage that is switched off must stay latency-matched (`SatDryPath` in `src/saturation_xfade.rs`), and a module that is skipped must still delay (`process_bypassed`): the saturation latency is constant and reported (ADR-0020)
 
 ---
 

@@ -241,7 +241,7 @@ impl TransformerModule {
         // `max_block_size = 1` is sufficient — each upsample/downsample pair
         // writes into buffer[0..factor] (4 below 88.2 kHz, 2 from there up).
         let os_factor = saturation_os_factor(sample_rate);
-        let make_os = || Oversampler::new_at_factor(os_factor, 1);
+        let make_os = || Oversampler::new_saturation(os_factor);
 
         let mut detune_rng = DetuneRng::seed_from_entropy();
         let detune = micro_detune_pair(&mut detune_rng);
@@ -449,10 +449,24 @@ impl TransformerModule {
         self.output_transformer.harmonic_state *= 0.99;
     }
 
-    /// Per-block bookkeeping, called by the host once per processed block whether or not this
-    /// module ran (bypassed, removed from the chain, global bypass): a block that fed nothing
-    /// leaves both stages' delayed-dry rings stale, so they are not read back when it returns.
-    /// See [`SatDryPath::end_block`].
+    /// Delay `buffer` by both stages' latency without processing it, for a Transformer that
+    /// is bypassed or out of the rack, and for global bypass (ADR-0020).
+    pub fn process_bypassed(&mut self, buffer: &mut Buffer) {
+        let stages = self
+            .input_transformer
+            .dry
+            .iter_mut()
+            .zip(self.output_transformer.dry.iter_mut());
+        for ((input, output), channel) in stages.zip(buffer.as_slice().iter_mut()) {
+            for sample in channel.iter_mut() {
+                *sample = output.drain(input.drain(*sample));
+            }
+        }
+    }
+
+    /// Per-block bookkeeping, called by the host once per processed block. A bypassed or absent
+    /// module still feeds its delayed-dry rings through `process_bypassed` (ADR-0020); a block
+    /// that fed nothing leaves them stale, so they are not read back. See [`SatDryPath::end_block`].
     pub fn end_block(&mut self) {
         for d in self
             .input_transformer
@@ -623,7 +637,7 @@ mod tests {
 
     /// Run a sine through one stage (channel 0); returns the last `4800` samples.
     fn stage_tail(stage: &mut TransformerStage, amp: f32, freq: f32, bypass: bool) -> Vec<f32> {
-        let mut os = Oversampler::new_at_factor(TRANSFORMER_OS_MAX, 1);
+        let mut os = Oversampler::new_saturation(TRANSFORMER_OS_MAX);
         let mut scratch = [0.0_f32; TRANSFORMER_OS_MAX];
         let n = 24_000;
         let out: Vec<f32> = (0..n)
@@ -776,7 +790,7 @@ mod tests {
             s.saturation_amount = 0.3;
             s.compression_amount = 0.7;
         }
-        let make_os = || Oversampler::new_at_factor(TRANSFORMER_OS_MAX, 1);
+        let make_os = || Oversampler::new_saturation(TRANSFORMER_OS_MAX);
         let (mut os_l, mut os_r, mut os_alone) = (make_os(), make_os(), make_os());
         let mut scratch = [0.0_f32; TRANSFORMER_OS_MAX];
         let model = TransformerModel::Vintage;
@@ -1015,7 +1029,7 @@ mod tests {
         // per-stage method. No Buffer needed — we just need to verify the
         // oversampled saturation path is numerically stable.
         let mut scratch = [0.0_f32; TRANSFORMER_OS_MAX];
-        let mut os = Oversampler::new_at_factor(TRANSFORMER_OS_MAX, 1);
+        let mut os = Oversampler::new_saturation(TRANSFORMER_OS_MAX);
         let mut stage = TransformerStage::new(44100.0, saturation_os_factor(44100.0));
         stage.drive_gain = 1.8;
         stage.saturation_amount = 0.6;
@@ -1042,8 +1056,8 @@ mod tests {
     /// dead field.
     #[test]
     fn test_hysteresis_bypass_vs_engaged_differ_on_swept_signal() {
-        let mut os_bypass = Oversampler::new_at_factor(TRANSFORMER_OS_MAX, 1);
-        let mut os_engaged = Oversampler::new_at_factor(TRANSFORMER_OS_MAX, 1);
+        let mut os_bypass = Oversampler::new_saturation(TRANSFORMER_OS_MAX);
+        let mut os_engaged = Oversampler::new_saturation(TRANSFORMER_OS_MAX);
         let mut scratch = [0.0_f32; TRANSFORMER_OS_MAX];
         let mut stage_bypass = TransformerStage::new(44100.0, saturation_os_factor(44100.0));
         let mut stage_engaged = TransformerStage::new(44100.0, saturation_os_factor(44100.0));
@@ -1088,8 +1102,8 @@ mod tests {
     /// one channel's play-operator memory leak into the other's output.
     #[test]
     fn test_hysteresis_state_is_independent_per_channel() {
-        let mut os_l = Oversampler::new_at_factor(TRANSFORMER_OS_MAX, 1);
-        let mut os_r = Oversampler::new_at_factor(TRANSFORMER_OS_MAX, 1);
+        let mut os_l = Oversampler::new_saturation(TRANSFORMER_OS_MAX);
+        let mut os_r = Oversampler::new_saturation(TRANSFORMER_OS_MAX);
         let mut scratch = [0.0_f32; TRANSFORMER_OS_MAX];
         let mut stage = TransformerStage::new(44100.0, saturation_os_factor(44100.0));
         stage.drive_gain = 1.8;
@@ -1337,7 +1351,7 @@ mod tests {
                 let mut stage = TransformerStage::new(sr, saturation_os_factor(sr));
                 stage.saturation_amount = 0.8;
                 stage.compression_amount = 0.5;
-                let mut os = Oversampler::new_at_factor(factor, 1);
+                let mut os = Oversampler::new_saturation(factor);
                 let mut scratch = [0.0_f32; TRANSFORMER_OS_MAX];
                 for i in 0..4096 {
                     let x = 0.8 * (2.0 * core::f32::consts::PI * 0.13 * i as f32).sin();
@@ -1356,7 +1370,7 @@ mod tests {
         let mut stage = TransformerStage::new(44100.0, saturation_os_factor(44100.0));
         stage.harmonic_state = 0.5;
         stage.saturation_amount = 0.0; // effectively off
-        let mut os = Oversampler::new_at_factor(TRANSFORMER_OS_MAX, 1);
+        let mut os = Oversampler::new_saturation(TRANSFORMER_OS_MAX);
         let mut scratch = [0.0_f32; TRANSFORMER_OS_MAX];
         stage.process_sample(
             0.5,
