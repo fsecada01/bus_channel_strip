@@ -5,7 +5,7 @@ description: Download and install Bus Channel Strip VST3/CLAP plugin on Windows,
 
 ## Download Pre-Built Binaries
 
-The current build is the **v2.0.0-beta.2** [pre-release](https://github.com/fsecada01/bus_channel_strip/releases/tag/v2.0.0-beta.2). The [latest stable release](https://github.com/fsecada01/bus_channel_strip/releases/latest) is still v1.0.0, so GitHub's "latest" link does not point at the beta.
+The current build is the **v2.0.0-beta.3** [pre-release](https://github.com/fsecada01/bus_channel_strip/releases/tag/v2.0.0-beta.3). The [latest stable release](https://github.com/fsecada01/bus_channel_strip/releases/latest) is still v1.0.0, so GitHub's "latest" link does not point at the beta.
 
 | Platform | Installer | Manual archive |
 |----------|-----------|----------------|

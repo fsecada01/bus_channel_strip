@@ -25,7 +25,7 @@ Every module is individually bypassable and fully automatable. The signal chain 
 
 ## Download
 
-The current build is the **v2.0.0-beta.2** [pre-release](https://github.com/fsecada01/bus_channel_strip/releases/tag/v2.0.0-beta.2). The [latest stable release](../../releases/latest) is still v1.0.0, so the "latest" link does not point at the beta.
+The current build is the **v2.0.0-beta.3** [pre-release](https://github.com/fsecada01/bus_channel_strip/releases/tag/v2.0.0-beta.3). The [latest stable release](../../releases/latest) is still v1.0.0, so the "latest" link does not point at the beta.
 
 | Platform | Installer | Manual archive |
 |----------|-----------|----------------|
@@ -50,6 +50,13 @@ The Windows and macOS installers install system-wide (the macOS `.pkg` uses `/Li
 ---
 
 ## What's New in the v2.0 betas
+
+New in beta.3:
+
+- **The saturation stages' latency is reported to the host.** The plugin now reports 85 samples (55 at 88.2 kHz and up) at all times, so a processed bus blended with a dry copy no longer comb-filters. Found by a reader of the beta.2 announcement.
+- **Switching is smooth.** Bypassing a module, changing the compressor model and global bypass crossfade over 5 ms and no longer move the audio in time.
+- **Auto Gain compares like with like,** measuring the input delayed to match the output.
+- **Renders differ slightly from beta.2:** each saturation pass is half a sample later, so old renders will not null against new ones.
 
 New in beta.2:
 
@@ -110,7 +117,7 @@ The seven-slot rack got a ground-up UX overhaul:
 
 ## Coming in v2.0
 
-**Status:** v2.0.0-beta.2 is out. Everything below is implemented except macOS code signing and notarization, which is waiting on certificates, and the ButterComp2 adaptive envelope, which was removed again in beta.2. Still open before 2.0.0: signing, listening tests, and checks of the Daylight theme, 150%/200% zoom and long sessions. From beta.2 the window resizes freely, separately from the zoom levels (75% to 200%), and saturation oversampling is adaptive (4x below 88 kHz, 2x from 88.2 kHz up).
+**Status:** v2.0.0-beta.3 is out. Everything below is implemented except macOS code signing and notarization, which is waiting on certificates, and the ButterComp2 adaptive envelope, which was removed again in beta.2. Still open before 2.0.0: signing, listening tests, and checks of the Daylight theme, 150%/200% zoom and long sessions. From beta.2 the window resizes freely, separately from the zoom levels (75% to 200%), and saturation oversampling is adaptive (4x below 88 kHz, 2x from 88.2 kHz up).
 
 Theme: **"Stop sounding digital."** A perceived-quality release targeting the four artifacts that read as "digital" to a trained ear — top-octave aliasing, midrange phase smear, lifeless memoryless saturation, and overly-precise stereo imaging. ~3-month scope. Full requirements in [`docs/V2_ROADMAP.md`](docs/V2_ROADMAP.md).
 
