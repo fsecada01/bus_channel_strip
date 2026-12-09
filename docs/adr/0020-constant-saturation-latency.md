@@ -14,7 +14,7 @@ Five inline oversampled passes delay the audio: Pultec's tube stage, the Transfo
 
 1. **Whole samples per pass.** `Oversampler::new_saturation` pads the round trip by 2 oversampled samples at 4x, making a pass 17 samples. 2x is 11 already. Punch and the true-peak meter are unchanged.
 2. **A constant figure.** The plugin always reports all five passes (85 samples below 88.2 kHz, 55 from there up), on top of Pultec linear phase and an engaged Punch as before.
-3. **Every pass always delays.** A module that is bypassed, out of the rack, on another compressor model or under global bypass runs its signal through its own `SatDryPath` ring (`SatDryPath::drain`). Global bypass walks the delays in the order processing does.
+3. **Every pass always delays.** A module that is bypassed, out of the rack or under global bypass runs its signal through its own `SatDryPath` ring (`SatDryPath::drain`). Global bypass walks the delays in the order processing does. The FET on another compressor model is the exception: see item 5.
 4. **What is heard around a switch is the untouched input.** A stage's own ring holds audio partway through its gain staging (after a drive or an IN trim, before the make-up), so it cannot stand in for the stage. `AlignedBypass` (`src/aligned_bypass.rs`) keeps a delayed copy of the input around each slot module with a constant latency, trims included, and around the whole plugin for global bypass. A switch is a 5 ms crossfade between that copy and the stage, with the stage running for as long as it can be heard: one switched off keeps processing until it has faded out, and one switched on runs unheard until its delays have refilled (twice the latency for the linear-phase FIR), then fades in. The module rings are still fed while off so that they are current.
 5. **The FET and the other compressor models crossfade into each other.** The other models have their own copy of the FET's delay, so both can run on the same input. The one switched to runs unheard for its refill plus 50 ms, so that it has caught up with the level before it fades in.
 
@@ -32,7 +32,7 @@ Five inline oversampled passes delay the audio: Pultec's tube stage, the Transfo
 - A delayed module takes its trims at once on return from bypass instead of gliding over 20 ms.
 - Auto Gain compares the output with the input delayed by the latency ahead of its measurement.
 - Punch is outside item 4: its latency changes with its bypass, which the host re-compensates. Changes between the three compressor models other than the FET are immediate, as before.
-- Dynamic EQ's external sidechain is not delayed, so it leads the main signal by the latency of the stages ahead of Dynamic EQ: up to 68 samples at 48 kHz, plus 512 with Pultec ahead in linear phase. Delaying it to match is left open.
+- Dynamic EQ's external sidechain is not delayed, so it leads the main signal by the latency of the stages ahead of Dynamic EQ: up to 142 samples (3 ms) at 48 kHz, which is 68 from the saturation stages and 74 from an engaged Punch, plus 512 with Pultec ahead in linear phase (654 in all). Delaying it to match is left open.
 - Dragging a module to another slot, or out of the rack, during playback changes the order of the delays and can still be heard as a short splice.
 - Processed audio is half a sample later per 4x pass than in beta.2, so renders do not null against it.
 - The delayed-dry path is now a plain integer delay; the 32-tap fractional filter it needed is gone.

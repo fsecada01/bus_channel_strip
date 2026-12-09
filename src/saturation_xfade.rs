@@ -29,8 +29,10 @@
 //! # Modules that are off
 //!
 //! The host reports the delay of every stage at all times (ADR-0020), so a module that is
-//! bypassed, out of the rack, on another compressor model or under global bypass still runs its
-//! signal through the ring with [`SatDryPath::drain`].
+//! bypassed, out of the rack or under global bypass still runs its signal through the ring with
+//! [`SatDryPath::drain`], which keeps the ring current for its return. The FET on another
+//! compressor model is the exception: the other models carry their own copy of its delay, and
+//! the FET's rings refill while it runs unheard before a swap.
 //!
 //! The ring only holds the preceding signal while it is fed. If a block feeds it neither way
 //! (a layout the module skips) the ring goes stale, and replaying it on

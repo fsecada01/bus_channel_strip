@@ -775,9 +775,11 @@ impl BusChannelStrip {
     /// (Transformer, Pultec tube, ButterComp2 FET All-Buttons, Sheen WARMTH).
     ///
     /// Called from every exit of `process()`. A module that is bypassed, absent from
-    /// `module_order_*`, on another compressor model or under global bypass still feeds its
-    /// rings, because the delay is part of the reported latency (ADR-0020). A path that was
-    /// not fed at all is marked stale here, so it never replays old audio on return.
+    /// `module_order_*` or under global bypass still feeds its rings through
+    /// `process_bypassed`, so they are current when it returns (ADR-0020). The FET on another
+    /// compressor model does not: `comp_delay` stands in for its delay, and its rings refill
+    /// while it runs unheard before a swap. A path that was not fed at all is marked stale
+    /// here, so it never replays old audio on return.
     ///
     /// The same call lets the parameter ramps of the compressors and Haas see which of them sat
     /// the block out.
