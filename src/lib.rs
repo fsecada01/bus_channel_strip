@@ -3,6 +3,7 @@
 use nice_plug::plugin::PluginState;
 use nice_plug::prelude::*;
 use std::sync::Arc;
+mod aligned_bypass;
 #[cfg(feature = "gui")]
 mod analyzer;
 #[cfg(test)]
@@ -62,6 +63,8 @@ mod tooltips;
 // builds too so `cargo test` always exercises the zoom/window-size math.
 #[cfg(any(feature = "gui", test))]
 mod window_sizing;
+
+use aligned_bypass::{AlignedBypass, DelayHistory};
 
 #[cfg(feature = "api5500")]
 mod api5500;
@@ -342,8 +345,16 @@ struct BusChannelStrip {
     /// How long a trim takes to reach a new setting.
     trim_ramp_samples: u32,
     /// Samples of global-bypass audio still inside the latency-compensating delays. They
-    /// were never processed, so Auto Gain leaves them alone.
+    /// were never processed, so Auto Gain does not measure them.
     bypass_tail: usize,
+    /// Latency of one saturation pass at the current sample rate (ADR-0020).
+    pass_latency: u32,
+    /// Stands in for the whole plugin during global bypass.
+    global_aligned: AlignedBypass,
+    /// Stands in for each module that has a constant latency, by module code.
+    slot_aligned: [AlignedBypass; params::TRIMMED],
+    /// The trimmed input, so that Auto Gain can compare it with the output it made.
+    auto_gain_input: DelayHistory,
 }
 
 /// **Audio thread only.** What the meters carry between blocks.
@@ -473,6 +484,10 @@ impl Default for BusChannelStrip {
             trim_ramps: Default::default(),
             trim_ramp_samples: 0,
             bypass_tail: 0,
+            pass_latency: 0,
+            global_aligned: AlignedBypass::default(),
+            slot_aligned: Default::default(),
+            auto_gain_input: DelayHistory::default(),
         }
     }
 }
@@ -518,6 +533,11 @@ impl BusChannelStrip {
     fn retarget_trims(&mut self, code: usize) {
         let bypassed = self.params.module_bypassed(code);
         let (input, output) = self.params.trim(code).targets_db(bypassed);
+        // A delayed module comes back from bypass at its trims. A glide would put the OUT trim
+        // on audio that went in under another IN trim, and `AlignedBypass` covers the switch.
+        if self.slot_aligned[code].was_bypassed() {
+            self.trim_ramps[code].reset();
+        }
         let ramps = &mut self.trim_ramps[code];
         ramps.input.retarget(input, self.trim_ramp_samples);
         ramps.output.retarget(output, self.trim_ramp_samples);
@@ -669,9 +689,8 @@ impl BusChannelStrip {
         if !self.params.pultec.pultec_bypass.value() {
             self.pultec.process(buffer);
         } else {
-            // In linear-phase mode bypass is a pure 512-sample delay so the
-            // module's reported latency stays honest; in minimum-phase mode
-            // this is a no-op.
+            // Bypass still delays by the tube stage's latency, plus 512 samples in
+            // linear-phase mode, so that the reported latency stays true (ADR-0020).
             self.pultec.process_bypassed(buffer);
         }
     }
@@ -845,8 +864,58 @@ impl BusChannelStrip {
         }
     }
 
+    /// The constant latency of module `code`, 0 for a module that has none. Punch is not here:
+    /// its latency comes and goes with its bypass, which it handles itself.
+    fn slot_latency(&self, code: usize) -> usize {
+        let pass = self.pass_latency as usize;
+        match code {
+            #[cfg(feature = "buttercomp2")]
+            c if c == module_type_index(ModuleType::ButterComp2) => pass,
+            #[cfg(feature = "pultec")]
+            c if c == module_type_index(ModuleType::PultecEQ) => {
+                pass + self.pultec.latency_samples() as usize
+            }
+            #[cfg(feature = "transformer")]
+            c if c == module_type_index(ModuleType::Transformer) => 2 * pass,
+            #[cfg(feature = "sheen")]
+            params::SHEEN_TRIM => pass,
+            _ => 0,
+        }
+    }
+
+    /// Which signal path module `code` takes in this block, `None` when bypassed. Only the FET
+    /// compressor keeps audio partway through its gain staging in its delay, so moving to or
+    /// from it is a change of path; the other models are not.
+    fn slot_path(&self, code: usize) -> Option<u8> {
+        if self.params.module_bypassed(code) {
+            return None;
+        }
+        #[cfg(feature = "buttercomp2")]
+        if code == module_type_index(ModuleType::ButterComp2) {
+            let fet = self.params.buttercomp2.comp_model.value() == ButterComp2Model::Fet;
+            return Some(u8::from(fet));
+        }
+        Some(0)
+    }
+
+    /// Record what module `code` receives, ahead of its IN trim.
+    fn capture_slot(&mut self, code: usize, buffer: &mut Buffer) {
+        if self.slot_latency(code) > 0 {
+            self.slot_aligned[code].capture(buffer);
+        }
+    }
+
+    /// Settle what module `code` hands on, after its OUT trim.
+    fn resolve_slot(&mut self, code: usize, buffer: &mut Buffer, path: Option<u8>) {
+        let latency = self.slot_latency(code);
+        if latency > 0 {
+            self.slot_aligned[code].resolve(buffer, latency, path);
+        }
+    }
+
     /// Add the latency a slot module owes the host without running it.
     fn delay_module(&mut self, mt: ModuleType, buffer: &mut Buffer) {
+        self.capture_slot(module_type_index(mt), buffer);
         match mt {
             #[cfg(feature = "buttercomp2")]
             ModuleType::ButterComp2 => self.fet_compressor.process_bypassed(buffer),
@@ -862,7 +931,8 @@ impl BusChannelStrip {
 
     /// A module dropped from the chain still owes its reported latency
     /// (ADR-0011, ADR-0020): keep its delays draining.
-    fn delay_absent_modules(&mut self, seen: &[bool; 8], buffer: &mut Buffer) {
+    /// `out_of_rack` is false during global bypass, which leaves each module's routing as it was.
+    fn delay_absent_modules(&mut self, seen: &[bool; 8], buffer: &mut Buffer, out_of_rack: bool) {
         for mt in [
             ModuleType::ButterComp2,
             ModuleType::PultecEQ,
@@ -871,6 +941,9 @@ impl BusChannelStrip {
         ] {
             if !seen[module_type_index(mt)] {
                 self.delay_module(mt, buffer);
+                if out_of_rack {
+                    self.resolve_slot(module_type_index(mt), buffer, None);
+                }
             }
         }
     }
@@ -1434,6 +1507,7 @@ impl Plugin for BusChannelStrip {
         }
 
         self.saturation_latency = saturation_latency(sr);
+        self.pass_latency = oversampler::saturation_pass_latency(sr);
 
         // Report latency up front so the host's PDC is right from the first
         // block rather than one block late.
@@ -1445,6 +1519,22 @@ impl Plugin for BusChannelStrip {
         // Initialize temporary buffers for module reordering
         let max_buffer_size = _buffer_config.max_buffer_size as usize;
         let num_channels = _audio_io_layout.main_output_channels.unwrap().get() as usize;
+
+        // The longest the plugin or any one module can be.
+        #[allow(unused_mut)]
+        let mut max_delay = self.saturation_latency as usize;
+        #[cfg(feature = "pultec")]
+        {
+            max_delay += pultec::LINEAR_PHASE_LATENCY;
+        }
+        #[cfg(feature = "punch")]
+        {
+            max_delay += punch::PUNCH_LATENCY_SAMPLES;
+        }
+        let aligned = || AlignedBypass::new(max_delay, max_buffer_size, sr);
+        self.global_aligned = aligned();
+        self.slot_aligned = std::array::from_fn(|_| aligned());
+        self.auto_gain_input = DelayHistory::new(max_delay, max_buffer_size);
 
         self.temp_buffer_1 = vec![vec![0.0; max_buffer_size]; num_channels];
         self.temp_buffer_2 = vec![vec![0.0; max_buffer_size]; num_channels];
@@ -1527,6 +1617,9 @@ impl Plugin for BusChannelStrip {
         }
         // The delays are empty now, so no bypass audio is left in them.
         self.bypass_tail = 0;
+        self.global_aligned.reset();
+        self.slot_aligned.iter_mut().for_each(AlignedBypass::reset);
+        self.auto_gain_input.reset();
         self.auto_gain_ramp.reset();
     }
 
@@ -1574,18 +1667,14 @@ impl Plugin for BusChannelStrip {
         #[cfg(feature = "gui")]
         let watch = self.watch();
 
+        let latency = self.reported_latency as usize;
+        self.global_aligned.capture(buffer);
+
         // Global bypass — pass audio through untouched (bar the latency the
         // host has already been told about).
         if self.params.global.global_bypass.value() {
-            // The meters show what passes through.
-            #[cfg(feature = "gui")]
-            {
-                self.meter_end(watch, false, buffer);
-                self.meter_end(watch, true, buffer);
-                self.watch_bypassed(watch, buffer.samples());
-            }
-            // Same delays, in the order the audio meets them while processing, so
-            // that switching global bypass is seamless.
+            // Keep every module's delays fed, in the order the audio meets them, so that
+            // they are current on return. What is heard is the untouched input, below.
             let mut seen = [false; 8];
             for mt in order {
                 let idx = module_type_index(mt);
@@ -1594,9 +1683,20 @@ impl Plugin for BusChannelStrip {
                     self.delay_module(mt, buffer);
                 }
             }
-            self.delay_absent_modules(&seen, buffer);
+            self.delay_absent_modules(&seen, buffer, false);
             #[cfg(feature = "sheen")]
-            self.sheen.process_bypassed(buffer);
+            {
+                self.capture_slot(params::SHEEN_TRIM, buffer);
+                self.sheen.process_bypassed(buffer);
+            }
+            self.global_aligned.resolve(buffer, latency, None);
+            // The meters show what passes through.
+            #[cfg(feature = "gui")]
+            {
+                self.meter_end(watch, false, buffer);
+                self.meter_end(watch, true, buffer);
+                self.watch_bypassed(watch, buffer.samples());
+            }
             self.end_module_block(buffer.samples());
             self.bypass_tail = self.reported_latency as usize;
             self.reset_trims();
@@ -1621,8 +1721,12 @@ impl Plugin for BusChannelStrip {
         // Auto-gain: RMS into the modules. The trim is left out of the measurement and
         // undone separately below, so the stored correction cannot go stale when it moves.
         let auto_gain_enabled = self.params.global.global_auto_gain.value();
+        self.auto_gain_input.push(buffer.as_slice());
         let pre_rms = if auto_gain_enabled {
-            rms_linear(buffer.as_slice())
+            // Everything reported except Sheen's pass lies ahead of the measurement.
+            let ahead = latency.saturating_sub(self.slot_latency(params::SHEEN_TRIM));
+            self.auto_gain_input
+                .delayed_rms(buffer.channels(), buffer.samples(), ahead)
         } else {
             0.0
         };
@@ -1649,11 +1753,13 @@ impl Plugin for BusChannelStrip {
             seen[idx] = true;
             // The PRE meter shows what the module receives, the POST meter what it hands on.
             self.retarget_trims(idx);
+            self.capture_slot(idx, buffer);
             self.trim_ramps[idx].input.apply(buffer);
             #[cfg(feature = "gui")]
             self.watch_pre(watch, idx, buffer);
             self.dispatch_module(mt, buffer, aux);
             self.trim_ramps[idx].output.apply(buffer);
+            self.resolve_slot(idx, buffer, self.slot_path(idx));
             #[cfg(feature = "gui")]
             self.watch_post(watch, idx, buffer);
             #[cfg(feature = "diagnostics")]
@@ -1674,7 +1780,7 @@ impl Plugin for BusChannelStrip {
             }
         }
 
-        self.delay_absent_modules(&seen, buffer);
+        self.delay_absent_modules(&seen, buffer, true);
 
         // 6.5) Auto-gain measurement. Taken before Sheen so the polish stage's lift is not
         // compensated away (ADR-0006). The correction is applied after Sheen, which leaves the
@@ -1721,11 +1827,17 @@ impl Plugin for BusChannelStrip {
             );
             // Outside the Auto Gain measurement, so Sheen's trims stay audible.
             self.retarget_trims(params::SHEEN_TRIM);
+            self.capture_slot(params::SHEEN_TRIM, buffer);
             self.trim_ramps[params::SHEEN_TRIM].input.apply(buffer);
             #[cfg(feature = "gui")]
             self.watch_pre(watch, metering::SHEEN_CODE, buffer);
             self.sheen.process(buffer);
             self.trim_ramps[params::SHEEN_TRIM].output.apply(buffer);
+            self.resolve_slot(
+                params::SHEEN_TRIM,
+                buffer,
+                self.slot_path(params::SHEEN_TRIM),
+            );
             #[cfg(feature = "gui")]
             self.watch_post(watch, metering::SHEEN_CODE, buffer);
             {
@@ -1746,12 +1858,10 @@ impl Plugin for BusChannelStrip {
             1.0
         };
         self.auto_gain_ramp.begin(auto_gain, buffer.samples());
-        for (i, channel_samples) in buffer.iter_samples().enumerate() {
+        for channel_samples in buffer.iter_samples() {
             let gain = self.auto_gain_ramp.advance();
-            if i >= bypass_tail {
-                for sample in channel_samples {
-                    *sample *= gain;
-                }
+            for sample in channel_samples {
+                *sample *= gain;
             }
         }
         self.auto_gain_ramp.finish();
@@ -1763,6 +1873,8 @@ impl Plugin for BusChannelStrip {
                 *sample *= gain;
             }
         }
+
+        self.global_aligned.resolve(buffer, latency, Some(0));
 
         #[cfg(feature = "gui")]
         self.meter_end(watch, true, buffer);

@@ -1818,4 +1818,163 @@ mod tests {
             assert_flat(&mut rig, &format!("comp_model = {model}"));
         }
     }
+
+    /// A rack that passes audio through unchanged with every module engaged, plus `extra`
+    /// settings whose gains cancel. After each switch the output must stay the delayed input:
+    /// anything else is audio caught between a gain and its make-up.
+    fn assert_switches_stay_flat(extra: &[(&str, f32)], switches: &[(&str, f32, f32)]) {
+        let mut rig = Rig::new(r#""sheen_bypass": {"bool": true}"#);
+        let transparent = [
+            ("comp_model", 3.0),
+            ("comp_bypass", 0.0),
+            ("comp_fet_input", 0.0),
+            ("comp_fet_output", 0.0),
+            ("pultec_bypass", 0.0),
+            ("pultec_tube_drive", 0.0),
+            ("transformer_bypass", 0.0),
+            ("transformer_input_drive", 0.0),
+            ("transformer_input_saturation", 0.0),
+            ("transformer_output_drive", 0.0),
+            ("transformer_output_saturation", 0.0),
+            ("transformer_low_response", 0.0),
+            ("transformer_high_response", 0.0),
+            ("transformer_compression", 0.0),
+        ];
+        for &(id, value) in transparent.iter().chain(extra) {
+            rig.set(id, value);
+        }
+        let assert_flat = |rig: &mut Rig, after: &str| {
+            for block in 0..24 {
+                let (want, got) = rig.block();
+                for (n, (w, g)) in want.iter().zip(&got).enumerate() {
+                    assert!(
+                        (w - g).abs() < 2e-3,
+                        "{extra:?}: {after}, block {block} sample {n}: {g} for {w}"
+                    );
+                }
+            }
+        };
+        rig.run(200);
+        assert_flat(&mut rig, "settled");
+        for &(id, there, back) in switches {
+            for value in [there, back] {
+                rig.set(id, value);
+                assert_flat(&mut rig, &format!("{id} = {value}"));
+            }
+        }
+    }
+
+    #[cfg(feature = "buttercomp2")]
+    #[test]
+    fn test_switching_with_fet_gain_staging_stays_flat() {
+        assert_switches_stay_flat(
+            &[("comp_fet_input", 6.0), ("comp_fet_output", -6.0)],
+            &[
+                ("comp_bypass", 1.0, 0.0),
+                ("global_bypass", 1.0, 0.0),
+                ("comp_model", 0.0, 3.0),
+            ],
+        );
+    }
+
+    #[cfg(feature = "transformer")]
+    #[test]
+    fn test_switching_a_driven_transformer_stays_flat() {
+        // Full drive is 1.8x into the input stage and 1.6x into the output stage.
+        let make_up = -20.0 * (1.8_f32 * 1.6).log10();
+        assert_switches_stay_flat(
+            &[
+                ("transformer_input_drive", 1.0),
+                ("transformer_output_drive", 1.0),
+                ("transformer_trim_link", 0.0),
+                ("transformer_trim_out", make_up),
+            ],
+            &[
+                ("transformer_bypass", 1.0, 0.0),
+                ("global_bypass", 1.0, 0.0),
+            ],
+        );
+    }
+
+    #[cfg(all(feature = "pultec", feature = "buttercomp2", feature = "transformer"))]
+    #[test]
+    fn test_switching_with_module_trims_stays_flat() {
+        for (module, bypass) in [
+            ("comp", "comp_bypass"),
+            ("pultec", "pultec_bypass"),
+            ("transformer", "transformer_bypass"),
+        ] {
+            let (link, trim_in, trim_out) = (
+                format!("{module}_trim_link"),
+                format!("{module}_trim_in"),
+                format!("{module}_trim_out"),
+            );
+            assert_switches_stay_flat(
+                &[(&link, 0.0), (&trim_in, 6.0), (&trim_out, -6.0)],
+                &[(bypass, 1.0, 0.0), ("global_bypass", 1.0, 0.0)],
+            );
+        }
+    }
+
+    #[cfg(feature = "sheen")]
+    #[test]
+    fn test_switching_sheen_with_trims_stays_flat() {
+        assert_switches_stay_flat(
+            &[
+                ("sheen_bypass", 0.0),
+                ("sheen_body_bypass", 1.0),
+                ("sheen_presence_bypass", 1.0),
+                ("sheen_air_bypass", 1.0),
+                ("sheen_warmth_bypass", 1.0),
+                ("sheen_width_bypass", 1.0),
+                ("sheen_trim_link", 0.0),
+                ("sheen_trim_in", 6.0),
+                ("sheen_trim_out", -6.0),
+            ],
+            &[("sheen_bypass", 1.0, 0.0), ("global_bypass", 1.0, 0.0)],
+        );
+    }
+
+    #[cfg(feature = "pultec")]
+    #[test]
+    fn test_switching_linear_phase_pultec_with_trims_stays_flat() {
+        assert_switches_stay_flat(
+            &[
+                ("pultec_linear_phase", 1.0),
+                ("pultec_trim_link", 0.0),
+                ("pultec_trim_in", 6.0),
+                ("pultec_trim_out", -6.0),
+            ],
+            &[("pultec_bypass", 1.0, 0.0), ("global_bypass", 1.0, 0.0)],
+        );
+    }
+
+    #[test]
+    fn test_switching_global_bypass_with_global_gains_stays_flat() {
+        assert_switches_stay_flat(
+            &[("input_gain", db(12.0)), ("gain", db(-12.0))],
+            &[("global_bypass", 1.0, 0.0)],
+        );
+    }
+
+    /// Auto Gain must compare the output with the input that made it. A chain that only delays
+    /// has nothing to correct, however the level moves from block to block.
+    #[test]
+    fn test_auto_gain_compares_time_aligned_audio() {
+        for linear_phase in [false, true] {
+            let state = format!(
+                r#"{EMPTY_CHAIN}, "global_auto_gain": {{"bool": true}},
+                    "pultec_linear_phase": {{"bool": {linear_phase}}}"#
+            );
+            let mut rig = Rig::new(&state);
+            for block in 0..400 {
+                rig.block_at(if block % 4 < 2 { 0.1 } else { 0.0 });
+            }
+            let correction = rig.plugin.auto_gain_correction;
+            assert!(
+                (correction - 1.0).abs() < 0.005,
+                "linear phase {linear_phase}: correction {correction}"
+            );
+        }
+    }
 }
