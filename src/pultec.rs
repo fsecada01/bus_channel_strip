@@ -1114,7 +1114,7 @@ mod tests {
         assert_eq!(
             eq.latency_samples(),
             0,
-            "minimum-phase mode is zero-latency"
+            "minimum-phase mode adds no latency"
         );
         assert!(!eq.linear_phase());
         eq.set_linear_phase(true);
@@ -1169,7 +1169,7 @@ mod tests {
     /// the EQ itself has zero latency, so the response lands at the tube stage's own
     /// oversampler latency (17 samples at 48 kHz) and not at the 512-sample linear-phase one.
     #[test]
-    fn test_pultec_minimum_phase_mode_is_zero_latency() {
+    fn test_pultec_minimum_phase_mode_adds_no_latency() {
         let mut eq = PultecEQ::new(48_000.0);
         set_mastering_curve(&mut eq);
         let out = run_stereo(&mut eq, &impulse(1024), false);

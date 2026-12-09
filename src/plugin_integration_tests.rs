@@ -1040,7 +1040,13 @@ mod tests {
 
         let block = |plugin: &mut BusChannelStrip| {
             let (mut l, mut r) = (vec![LEVEL; BLOCK], vec![LEVEL; BLOCK]);
-            run_pultec(&mut l, &mut r, |buf| plugin.process_module_buttercomp(buf));
+            let code = crate::module_type_index(crate::ModuleType::ButterComp2);
+            plugin.aim_slot(code);
+            run_pultec(&mut l, &mut r, |buf| {
+                plugin.capture_slot(code, buf);
+                plugin.process_module_buttercomp(buf);
+                plugin.resolve_slot(code, buf);
+            });
             plugin.end_module_block(BLOCK);
             l
         };
@@ -1053,7 +1059,11 @@ mod tests {
             bc.fet_input_db.as_ptr(),
             bc.fet_input_db.preview_normalized(0.0),
         );
-        block(&mut plugin);
+        // Long enough for the compressor to fade out and stop.
+        for _ in 0..8 {
+            block(&mut plugin);
+        }
+        assert!(!plugin.fet_compressor.is_running(), "the FET never stopped");
         set(bc.comp_bypass.as_ptr(), 0.0);
 
         let back = block(&mut plugin);
@@ -1974,6 +1984,168 @@ mod tests {
             assert!(
                 (correction - 1.0).abs() < 0.005,
                 "linear phase {linear_phase}: correction {correction}"
+            );
+        }
+    }
+
+    /// The loudest sample and the largest step between neighbours over `blocks` blocks.
+    fn peak_and_step(rig: &mut Rig, blocks: usize, last: &mut f32) -> (f32, f32) {
+        let (mut loudest, mut step) = (0.0_f32, 0.0_f32);
+        for _ in 0..blocks {
+            for y in rig.block().1 {
+                loudest = loudest.max(y.abs());
+                step = step.max((y - *last).abs());
+                *last = y;
+            }
+        }
+        (loudest, step)
+    }
+
+    /// Switch between settings that sound different. On the way from one to the other the
+    /// output may be neither louder than both ends nor jump further than a tone at those levels
+    /// does by itself.
+    fn assert_switches_are_smooth(extra: &[(&str, f32)], switches: &[(&str, f32, f32)]) {
+        let mut rig = Rig::new(r#""sheen_bypass": {"bool": true}"#);
+        let transparent = [
+            ("comp_model", 3.0),
+            ("comp_bypass", 0.0),
+            ("comp_fet_input", 0.0),
+            ("comp_fet_output", 0.0),
+            ("pultec_bypass", 0.0),
+            ("pultec_tube_drive", 0.0),
+            ("transformer_bypass", 0.0),
+            ("transformer_input_drive", 0.0),
+            ("transformer_input_saturation", 0.0),
+            ("transformer_output_drive", 0.0),
+            ("transformer_output_saturation", 0.0),
+            ("transformer_low_response", 0.0),
+            ("transformer_high_response", 0.0),
+            ("transformer_compression", 0.0),
+        ];
+        for &(id, value) in transparent.iter().chain(extra) {
+            rig.set(id, value);
+        }
+        let mut last = 0.0;
+        peak_and_step(&mut rig, 400, &mut last);
+        let mut before = peak_and_step(&mut rig, 8, &mut last);
+        // Three rounds, so that the switches land at different points of the tone's cycle.
+        for round in 0..3 {
+            for &(id, there, back) in switches {
+                for value in [there, back] {
+                    rig.set(id, value);
+                    let during = peak_and_step(&mut rig, 120, &mut last);
+                    let after = peak_and_step(&mut rig, 8, &mut last);
+                    let loudest = before.0.max(after.0);
+                    let step = before.1.max(after.1);
+                    let what = format!("{extra:?}: round {round}, {id} = {value}");
+                    assert!(
+                        during.0 <= loudest * 1.05 + 1e-3,
+                        "{what}: peak {} above {loudest}",
+                        during.0
+                    );
+                    assert!(
+                        during.1 <= step * 1.15 + 1e-3,
+                        "{what}: step {} against {step}",
+                        during.1
+                    );
+                    before = after;
+                }
+            }
+        }
+    }
+
+    /// +20 dB into the FET and -20 dB out of it: about 15 dB of gain reduction.
+    const FET_SQUASH: [(&str, f32); 2] = [("comp_fet_input", 20.0), ("comp_fet_output", -20.0)];
+
+    #[cfg(feature = "buttercomp2")]
+    #[test]
+    fn test_bypassing_a_compressing_fet_is_smooth() {
+        assert_switches_are_smooth(
+            &FET_SQUASH,
+            &[("comp_bypass", 1.0, 0.0), ("global_bypass", 1.0, 0.0)],
+        );
+    }
+
+    #[cfg(feature = "buttercomp2")]
+    #[test]
+    fn test_changing_to_and_from_the_fet_while_compressing_is_smooth() {
+        let mut settings = FET_SQUASH.to_vec();
+        settings.extend([
+            ("comp_vca_thresh", -45.0),
+            ("comp_vca_ratio", 10.0),
+            ("comp_vca_atk", 1.0),
+        ]);
+        assert_switches_are_smooth(&settings, &[("comp_model", 2.0, 3.0)]);
+    }
+
+    #[cfg(all(feature = "pultec", feature = "buttercomp2", feature = "transformer"))]
+    #[test]
+    fn test_bypassing_with_uneven_trims_is_smooth() {
+        for (module, bypass) in [
+            ("comp", "comp_bypass"),
+            ("pultec", "pultec_bypass"),
+            ("transformer", "transformer_bypass"),
+        ] {
+            let (link, trim_out) = (format!("{module}_trim_link"), format!("{module}_trim_out"));
+            assert_switches_are_smooth(
+                &[(&link, 0.0), (&trim_out, 12.0)],
+                &[(bypass, 1.0, 0.0), ("global_bypass", 1.0, 0.0)],
+            );
+        }
+    }
+
+    #[cfg(feature = "pultec")]
+    #[test]
+    fn test_bypassing_linear_phase_pultec_with_uneven_trims_is_smooth() {
+        assert_switches_are_smooth(
+            &[
+                ("pultec_linear_phase", 1.0),
+                ("pultec_trim_link", 0.0),
+                ("pultec_trim_in", 12.0),
+            ],
+            &[("pultec_bypass", 1.0, 0.0), ("global_bypass", 1.0, 0.0)],
+        );
+    }
+
+    #[cfg(feature = "sheen")]
+    #[test]
+    fn test_bypassing_sheen_with_an_uneven_trim_is_smooth() {
+        assert_switches_are_smooth(
+            &[
+                ("sheen_bypass", 0.0),
+                ("sheen_body_bypass", 1.0),
+                ("sheen_presence_bypass", 1.0),
+                ("sheen_air_bypass", 1.0),
+                ("sheen_warmth_bypass", 1.0),
+                ("sheen_width_bypass", 1.0),
+                ("sheen_trim_link", 0.0),
+                ("sheen_trim_out", 12.0),
+            ],
+            &[("sheen_bypass", 1.0, 0.0), ("global_bypass", 1.0, 0.0)],
+        );
+    }
+
+    /// A trim set on a bypassed module must be there in full when the module returns, and a
+    /// switch reversed halfway through its fade must not jump.
+    #[cfg(feature = "pultec")]
+    #[test]
+    fn test_reversing_a_switch_mid_fade_is_smooth() {
+        let mut rig = Rig::new(
+            r#""sheen_bypass": {"bool": true}, "pultec_bypass": {"bool": false},
+                "pultec_trim_link": {"bool": false}, "pultec_trim_out": {"f32": 12.0}"#,
+        );
+        let mut last = 0.0;
+        peak_and_step(&mut rig, 200, &mut last);
+        let settled = peak_and_step(&mut rig, 8, &mut last);
+        for toggle in 0..40 {
+            // One block of 256 samples is only just longer than the fade.
+            rig.set("pultec_bypass", f32::from(u8::from(toggle % 2 == 0)));
+            let during = peak_and_step(&mut rig, 1, &mut last);
+            assert!(
+                during.1 <= settled.1 * 1.15 + 1e-3,
+                "toggle {toggle}: step {} against {}",
+                during.1,
+                settled.1
             );
         }
     }

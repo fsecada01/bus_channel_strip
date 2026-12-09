@@ -553,13 +553,17 @@ impl Oversampler {
         result
     }
 
-    /// Write `processed`, delayed by `pad` oversampled samples, to `out`.
+    /// Write `processed`, delayed by `pad` oversampled samples, to `out`. As in the cascade,
+    /// samples missing from a short frame read as 0.
     #[inline]
     fn delay_frame(&mut self, processed: &[f32], out: &mut [f32; 1 << MAX_OS_STAGES]) {
         let (pad, factor) = (self.pad, self.factor);
+        let mut frame = [0.0_f32; 1 << MAX_OS_STAGES];
+        let given = processed.len().min(factor);
+        frame[..given].copy_from_slice(&processed[..given]);
         out[..pad].copy_from_slice(&self.pad_state[..pad]);
-        out[pad..factor].copy_from_slice(&processed[..factor - pad]);
-        self.pad_state[..pad].copy_from_slice(&processed[factor - pad..factor]);
+        out[pad..factor].copy_from_slice(&frame[..factor - pad]);
+        self.pad_state[..pad].copy_from_slice(&frame[factor - pad..factor]);
     }
 
     /// Mirror of [`Self::upsample_cascade`]; `processed` holds `F` samples (missing ones read as 0).
@@ -1068,6 +1072,18 @@ mod tests {
     }
 
     /// The padding is state too: `prime` has to restore it, and `reset` clear it.
+    #[test]
+    fn test_padded_downsample_reads_missing_samples_as_zero() {
+        let mut short = Oversampler::new_saturation(4);
+        let mut full = Oversampler::new_saturation(4);
+        for _ in 0..64 {
+            assert_eq!(
+                short.downsample(&[0.5], 0),
+                full.downsample(&[0.5, 0.0, 0.0, 0.0], 0)
+            );
+        }
+    }
+
     #[test]
     fn test_prime_restores_the_padding() {
         let signal = |n: usize| (n as f32 * 0.31).sin();

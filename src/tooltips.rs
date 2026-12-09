@@ -82,7 +82,7 @@ pub fn get(param_id: &str) -> Option<&'static str> {
         "pultec_hf_cut_freq" => Some("Sets the high-frequency attenuator (cut) center (5 kHz-20 kHz)."),
         "pultec_hf_cut_gain" => Some("Amount of high-frequency attenuation, in dB."),
         "pultec_tube_drive" => Some("Amount of tube-style saturation applied across the Pultec stage."),
-        "pultec_linear_phase" => Some("Switches the EQ core to a linear-phase (zero-phase-distortion) implementation; off reproduces the original zero-latency minimum-phase behavior."),
+        "pultec_linear_phase" => Some("Switches the EQ core to a linear-phase (zero-phase-distortion) implementation; off restores the original minimum-phase EQ, without the 512 samples of latency that linear phase adds."),
 
         // ── Dynamic EQ (4-band frequency-dependent compressor/expander) ─
         "dyneq_bypass" => Some("Bypasses the entire 4-band Dynamic EQ, passing audio through this slot unprocessed."),

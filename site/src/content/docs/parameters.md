@@ -29,6 +29,10 @@ The plugin tells the host how much it delays the audio, so delay compensation ke
 
 The saturation figure does not change when you bypass, remove or switch modules, so those never move the audio in time. Dragging a module to another place in the rack during playback can still be heard briefly.
 
+Bypassing Pultec, Transformer, the compressor or Sheen, and global bypass, crossfade over 5 ms. A change to or from the FET compressor does too, about 50 ms after the click, so that the new model has caught up with the level.
+
+Dynamic EQ's external sidechain is not delayed to match, so it arrives early by the latency of the stages ahead of Dynamic EQ: up to 68 samples (1.4 ms) at 48 kHz, plus 512 with Pultec ahead of it in linear phase.
+
 ## Global
 
 | Parameter Name | ID | Range | Default | Unit | Notes |
