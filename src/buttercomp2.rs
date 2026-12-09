@@ -207,8 +207,8 @@ impl FetCompressor {
             sc_hp_l: DirectForm1::<f32>::new(flat_hp),
             sc_hp_r: DirectForm1::<f32>::new(flat_hp),
             cached_sc_hp_hz: f32::NAN,
-            sat_os_l: Oversampler::new_at_factor(os_factor, 1),
-            sat_os_r: Oversampler::new_at_factor(os_factor, 1),
+            sat_os_l: Oversampler::new_saturation(os_factor),
+            sat_os_r: Oversampler::new_saturation(os_factor),
             sat_dry_l: SatDryPath::for_factor(sample_rate, os_factor),
             sat_dry_r: SatDryPath::for_factor(sample_rate, os_factor),
             mix: 1.0,
@@ -295,10 +295,24 @@ impl FetCompressor {
         self.mix_dry_r.reset();
     }
 
-    /// Per-block bookkeeping, called by the host once per processed block whether or not this
-    /// compressor ran (bypassed, another model selected, removed from the chain, global
-    /// bypass): a block that fed nothing leaves the delayed-dry rings stale, so they are not
-    /// read back when it returns. See [`SatDryPath::end_block`].
+    /// Delay `buffer` by the saturation stage's latency without compressing it, for when the
+    /// FET is not the running compressor (ADR-0020). Keeps the `MIX` dry path current too.
+    pub fn process_bypassed(&mut self, buffer: &mut Buffer) {
+        let paths = [
+            (&mut self.sat_dry_l, &mut self.mix_dry_l),
+            (&mut self.sat_dry_r, &mut self.mix_dry_r),
+        ];
+        for ((sat, mix), channel) in paths.into_iter().zip(buffer.as_slice().iter_mut()) {
+            for sample in channel.iter_mut() {
+                mix.delay(*sample);
+                *sample = sat.drain(*sample);
+            }
+        }
+    }
+
+    /// Per-block bookkeeping, called by the host once per processed block. A bypassed or absent
+    /// module still feeds its delayed-dry rings through `process_bypassed` (ADR-0020); a block
+    /// that fed nothing leaves them stale, so they are not read back. See [`SatDryPath::end_block`].
     pub fn end_block(&mut self) {
         self.sat_dry_l.end_block();
         self.sat_dry_r.end_block();

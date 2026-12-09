@@ -1040,7 +1040,13 @@ mod tests {
 
         let block = |plugin: &mut BusChannelStrip| {
             let (mut l, mut r) = (vec![LEVEL; BLOCK], vec![LEVEL; BLOCK]);
-            run_pultec(&mut l, &mut r, |buf| plugin.process_module_buttercomp(buf));
+            let code = crate::module_type_index(crate::ModuleType::ButterComp2);
+            plugin.aim_slot(code);
+            run_pultec(&mut l, &mut r, |buf| {
+                plugin.capture_slot(code, buf);
+                plugin.process_module_buttercomp(buf);
+                plugin.resolve_slot(code, buf);
+            });
             plugin.end_module_block(BLOCK);
             l
         };
@@ -1053,7 +1059,11 @@ mod tests {
             bc.fet_input_db.as_ptr(),
             bc.fet_input_db.preview_normalized(0.0),
         );
-        block(&mut plugin);
+        // Long enough for the compressor to fade out and stop.
+        for _ in 0..8 {
+            block(&mut plugin);
+        }
+        assert!(!plugin.fet_compressor.is_running(), "the FET never stopped");
         set(bc.comp_bypass.as_ptr(), 0.0);
 
         let back = block(&mut plugin);
@@ -1081,13 +1091,19 @@ mod tests {
         plugin: BusChannelStrip,
         ctx: TestContext,
         position: usize,
+        /// Everything fed so far, to line the input up with the delayed output.
+        fed: Vec<f32>,
     }
 
     impl Rig {
         fn new(params: &str) -> Self {
+            Self::at(48_000.0, params)
+        }
+
+        /// `new` at another sample rate; the tone helpers below still assume 48 kHz.
+        fn at(sr: f32, params: &str) -> Self {
             use nice_plug::prelude::*;
 
-            let sr = 48_000.0;
             let mut plugin = BusChannelStrip::default();
             let config = BufferConfig {
                 sample_rate: sr,
@@ -1105,6 +1121,7 @@ mod tests {
                 plugin,
                 ctx,
                 position: 0,
+                fed: Vec::new(),
             }
         }
 
@@ -1124,7 +1141,8 @@ mod tests {
             }
         }
 
-        /// Process one block and return `(input, output)` of the left channel.
+        /// Process one block and return `(input, output)` of the left channel, where `input`
+        /// is what that output block was made from: the tone delayed by the reported latency.
         fn block(&mut self) -> (Vec<f32>, Vec<f32>) {
             self.block_at(0.1)
         }
@@ -1157,7 +1175,13 @@ mod tests {
             };
             self.plugin.process(&mut main, &mut aux, &mut self.ctx);
             drop(main);
-            (input, l)
+            self.fed.extend_from_slice(&input);
+            let latency = self.plugin.reported_latency as usize;
+            let start = self.fed.len() - RIG_BLOCK;
+            let aligned = (start..self.fed.len())
+                .map(|n| n.checked_sub(latency).map_or(0.0, |m| self.fed[m]))
+                .collect();
+            (aligned, l)
         }
 
         fn run(&mut self, blocks: usize) -> (Vec<f32>, Vec<f32>) {
@@ -1470,7 +1494,7 @@ mod tests {
     fn test_fet_dry_signal_is_latency_matched() {
         use crate::buttercomp2::ButterComp2Model::Fet;
 
-        let latency = crate::oversampler::Oversampler::new_at_factor(4, 1).latency_samples();
+        let latency = crate::oversampler::Oversampler::new_saturation(4).latency_samples();
         let (input, dry) = run_comp_model(Fet, 0.0, 20.0, 1000.0);
         // The tone is continuous across blocks, so compare against its delayed self.
         let start = 199 * 256;
@@ -1567,7 +1591,9 @@ mod tests {
         rig.run(4);
         rig.set("api5500_trim_out", 24.0);
         let (input, output) = rig.block();
-        let first = (8..16).fold(0.0_f32, |max, i| max.max((output[i] / input[i]).abs()));
+        let latency = rig.plugin.reported_latency as usize;
+        let first = (latency + 8..latency + 16)
+            .fold(0.0_f32, |max, i| max.max((output[i] / input[i]).abs()));
         assert!(first < db(1.0), "stepped to {first}");
         let (input, output) = rig.run(8);
         assert_scaled(&input, &output, 24.0);
@@ -1643,5 +1669,484 @@ mod tests {
             (sheen / db(12.0) - 1.0).abs() < 0.01,
             "sheen trim gave {sheen}"
         );
+    }
+
+    /// Where the response to an impulse peaks, in samples after it.
+    fn impulse_delay(rig: &mut Rig) -> usize {
+        use nice_plug::prelude::*;
+
+        let mut response = [Vec::new(), Vec::new()];
+        // Silent blocks first so parameter changes and ramps have settled.
+        for block in 0..32 {
+            let mut l = vec![0.0_f32; RIG_BLOCK];
+            if block == 16 {
+                l[0] = 0.001;
+            }
+            let mut r = l.clone();
+            let mut main = Buffer::default();
+            // SAFETY: the slices outlive the buffer, which is dropped before they are read.
+            unsafe {
+                main.set_slices(RIG_BLOCK, |ss| {
+                    ss.clear();
+                    ss.push(&mut l);
+                    ss.push(&mut r);
+                });
+            }
+            let mut aux = AuxiliaryBuffers {
+                inputs: &mut [],
+                outputs: &mut [],
+            };
+            rig.plugin.process(&mut main, &mut aux, &mut rig.ctx);
+            drop(main);
+            if block >= 16 {
+                response[0].extend(l);
+                response[1].extend(r);
+            }
+        }
+        let [left, right] = response.map(|channel| {
+            channel
+                .iter()
+                .enumerate()
+                .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+                .map_or(0, |(n, _)| n)
+        });
+        assert_eq!(left, right, "the channels must stay aligned");
+        left
+    }
+
+    /// Issue #74: the host is told the delay the audio really has, and the saturation
+    /// stages' share of it does not move when modules are engaged, removed or bypassed.
+    #[cfg(all(
+        feature = "pultec",
+        feature = "transformer",
+        feature = "buttercomp2",
+        feature = "sheen",
+        feature = "punch"
+    ))]
+    #[test]
+    fn test_reported_latency_matches_measured_delay() {
+        const FET: f32 = 3.0;
+        const EMPTY: f32 = 7.0;
+        for (sr, saturation) in [(48_000.0_f32, 85_usize), (96_000.0, 55)] {
+            // Bits: Pultec, Transformer, FET, Sheen; then where they sit.
+            for engaged in 0..16_u32 {
+                for placement in ["in the rack", "out of the rack", "global bypass"] {
+                    for with_fir_and_punch in [false, true] {
+                        let mut rig = Rig::at(sr, "");
+                        let off = |bit: u32| f32::from(u8::from(engaged & bit == 0));
+                        rig.set("pultec_bypass", off(1));
+                        rig.set("transformer_bypass", off(2));
+                        rig.set("comp_model", FET);
+                        rig.set("comp_bypass", off(4));
+                        rig.set("sheen_bypass", off(8));
+                        if with_fir_and_punch {
+                            rig.set("pultec_linear_phase", 1.0);
+                            rig.set("punch_bypass", 0.0);
+                        }
+                        if placement == "out of the rack" {
+                            for slot in 1..=7 {
+                                rig.set(&format!("module_order_{slot}"), EMPTY);
+                            }
+                        }
+                        if placement == "global bypass" {
+                            rig.set("global_bypass", 1.0);
+                        }
+                        let measured = impulse_delay(&mut rig);
+                        let reported = rig.plugin.reported_latency as usize;
+                        let case = format!(
+                            "{sr} Hz, engaged {engaged:04b}, {placement},                              linear phase and Punch {with_fir_and_punch}"
+                        );
+                        assert_eq!(measured, reported, "{case}");
+                        let extra = if with_fir_and_punch {
+                            crate::pultec::LINEAR_PHASE_LATENCY
+                                + crate::punch::PUNCH_LATENCY_SAMPLES
+                        } else {
+                            0
+                        };
+                        assert_eq!(reported, saturation + extra, "{case}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Issue #74: switching a module, the compressor model or the whole plugin during
+    /// playback leaves no gap or jump. Every engaged stage here is set flat (the 0.1 tone is
+    /// far below the FET's threshold), so the output has to stay the delayed tone throughout.
+    #[cfg(all(
+        feature = "pultec",
+        feature = "transformer",
+        feature = "buttercomp2",
+        feature = "sheen"
+    ))]
+    #[test]
+    fn test_toggling_does_not_disturb_the_audio() {
+        const FET: f32 = 3.0;
+        let mut rig = Rig::new(r#""sheen_bypass": {"bool": true}"#);
+        for (id, value) in [
+            ("comp_model", FET),
+            ("comp_bypass", 0.0),
+            ("comp_fet_input", 0.0),
+            ("comp_fet_output", 0.0),
+            ("pultec_bypass", 0.0),
+            ("pultec_tube_drive", 0.0),
+            ("transformer_bypass", 0.0),
+            ("transformer_input_drive", 0.0),
+            ("transformer_input_saturation", 0.0),
+            ("transformer_output_drive", 0.0),
+            ("transformer_output_saturation", 0.0),
+            ("transformer_low_response", 0.0),
+            ("transformer_high_response", 0.0),
+            ("transformer_compression", 0.0),
+        ] {
+            rig.set(id, value);
+        }
+        let assert_flat = |rig: &mut Rig, after: &str| {
+            for _ in 0..4 {
+                let (want, got) = rig.block();
+                for (n, (w, g)) in want.iter().zip(&got).enumerate() {
+                    assert!((w - g).abs() < 2e-3, "{after}, sample {n}: {g} for {w}");
+                }
+            }
+        };
+        rig.run(64);
+        assert_flat(&mut rig, "settled");
+        // Each switch starts off, so on and then off is there and back.
+        for id in [
+            "comp_bypass",
+            "pultec_bypass",
+            "transformer_bypass",
+            "global_bypass",
+        ] {
+            for value in [1.0, 0.0] {
+                rig.set(id, value);
+                assert_flat(&mut rig, &format!("{id} = {value}"));
+            }
+        }
+        for model in [0.0, FET] {
+            rig.set("comp_model", model);
+            assert_flat(&mut rig, &format!("comp_model = {model}"));
+        }
+    }
+
+    /// A rack that passes audio through unchanged with every module engaged, plus `extra`
+    /// settings whose gains cancel. After each switch the output must stay the delayed input:
+    /// anything else is audio caught between a gain and its make-up.
+    fn assert_switches_stay_flat(extra: &[(&str, f32)], switches: &[(&str, f32, f32)]) {
+        let mut rig = Rig::new(r#""sheen_bypass": {"bool": true}"#);
+        let transparent = [
+            ("comp_model", 3.0),
+            ("comp_bypass", 0.0),
+            ("comp_fet_input", 0.0),
+            ("comp_fet_output", 0.0),
+            ("pultec_bypass", 0.0),
+            ("pultec_tube_drive", 0.0),
+            ("transformer_bypass", 0.0),
+            ("transformer_input_drive", 0.0),
+            ("transformer_input_saturation", 0.0),
+            ("transformer_output_drive", 0.0),
+            ("transformer_output_saturation", 0.0),
+            ("transformer_low_response", 0.0),
+            ("transformer_high_response", 0.0),
+            ("transformer_compression", 0.0),
+        ];
+        for &(id, value) in transparent.iter().chain(extra) {
+            rig.set(id, value);
+        }
+        let assert_flat = |rig: &mut Rig, after: &str| {
+            for block in 0..24 {
+                let (want, got) = rig.block();
+                for (n, (w, g)) in want.iter().zip(&got).enumerate() {
+                    assert!(
+                        (w - g).abs() < 2e-3,
+                        "{extra:?}: {after}, block {block} sample {n}: {g} for {w}"
+                    );
+                }
+            }
+        };
+        rig.run(200);
+        assert_flat(&mut rig, "settled");
+        for &(id, there, back) in switches {
+            for value in [there, back] {
+                rig.set(id, value);
+                assert_flat(&mut rig, &format!("{id} = {value}"));
+            }
+        }
+    }
+
+    #[cfg(feature = "buttercomp2")]
+    #[test]
+    fn test_switching_with_fet_gain_staging_stays_flat() {
+        assert_switches_stay_flat(
+            &[("comp_fet_input", 6.0), ("comp_fet_output", -6.0)],
+            &[
+                ("comp_bypass", 1.0, 0.0),
+                ("global_bypass", 1.0, 0.0),
+                ("comp_model", 0.0, 3.0),
+            ],
+        );
+    }
+
+    #[cfg(feature = "transformer")]
+    #[test]
+    fn test_switching_a_driven_transformer_stays_flat() {
+        // Full drive is 1.8x into the input stage and 1.6x into the output stage.
+        let make_up = -20.0 * (1.8_f32 * 1.6).log10();
+        assert_switches_stay_flat(
+            &[
+                ("transformer_input_drive", 1.0),
+                ("transformer_output_drive", 1.0),
+                ("transformer_trim_link", 0.0),
+                ("transformer_trim_out", make_up),
+            ],
+            &[
+                ("transformer_bypass", 1.0, 0.0),
+                ("global_bypass", 1.0, 0.0),
+            ],
+        );
+    }
+
+    #[cfg(all(feature = "pultec", feature = "buttercomp2", feature = "transformer"))]
+    #[test]
+    fn test_switching_with_module_trims_stays_flat() {
+        for (module, bypass) in [
+            ("comp", "comp_bypass"),
+            ("pultec", "pultec_bypass"),
+            ("transformer", "transformer_bypass"),
+        ] {
+            let (link, trim_in, trim_out) = (
+                format!("{module}_trim_link"),
+                format!("{module}_trim_in"),
+                format!("{module}_trim_out"),
+            );
+            assert_switches_stay_flat(
+                &[(&link, 0.0), (&trim_in, 6.0), (&trim_out, -6.0)],
+                &[(bypass, 1.0, 0.0), ("global_bypass", 1.0, 0.0)],
+            );
+        }
+    }
+
+    #[cfg(feature = "sheen")]
+    #[test]
+    fn test_switching_sheen_with_trims_stays_flat() {
+        assert_switches_stay_flat(
+            &[
+                ("sheen_bypass", 0.0),
+                ("sheen_body_bypass", 1.0),
+                ("sheen_presence_bypass", 1.0),
+                ("sheen_air_bypass", 1.0),
+                ("sheen_warmth_bypass", 1.0),
+                ("sheen_width_bypass", 1.0),
+                ("sheen_trim_link", 0.0),
+                ("sheen_trim_in", 6.0),
+                ("sheen_trim_out", -6.0),
+            ],
+            &[("sheen_bypass", 1.0, 0.0), ("global_bypass", 1.0, 0.0)],
+        );
+    }
+
+    #[cfg(feature = "pultec")]
+    #[test]
+    fn test_switching_linear_phase_pultec_with_trims_stays_flat() {
+        assert_switches_stay_flat(
+            &[
+                ("pultec_linear_phase", 1.0),
+                ("pultec_trim_link", 0.0),
+                ("pultec_trim_in", 6.0),
+                ("pultec_trim_out", -6.0),
+            ],
+            &[("pultec_bypass", 1.0, 0.0), ("global_bypass", 1.0, 0.0)],
+        );
+    }
+
+    #[test]
+    fn test_switching_global_bypass_with_global_gains_stays_flat() {
+        assert_switches_stay_flat(
+            &[("input_gain", db(12.0)), ("gain", db(-12.0))],
+            &[("global_bypass", 1.0, 0.0)],
+        );
+    }
+
+    /// Auto Gain must compare the output with the input that made it. A chain that only delays
+    /// has nothing to correct, however the level moves from block to block.
+    #[test]
+    fn test_auto_gain_compares_time_aligned_audio() {
+        for linear_phase in [false, true] {
+            let state = format!(
+                r#"{EMPTY_CHAIN}, "global_auto_gain": {{"bool": true}},
+                    "pultec_linear_phase": {{"bool": {linear_phase}}}"#
+            );
+            let mut rig = Rig::new(&state);
+            for block in 0..400 {
+                rig.block_at(if block % 4 < 2 { 0.1 } else { 0.0 });
+            }
+            let correction = rig.plugin.auto_gain_correction;
+            assert!(
+                (correction - 1.0).abs() < 0.005,
+                "linear phase {linear_phase}: correction {correction}"
+            );
+        }
+    }
+
+    /// The loudest sample and the largest step between neighbours over `blocks` blocks.
+    fn peak_and_step(rig: &mut Rig, blocks: usize, last: &mut f32) -> (f32, f32) {
+        let (mut loudest, mut step) = (0.0_f32, 0.0_f32);
+        for _ in 0..blocks {
+            for y in rig.block().1 {
+                loudest = loudest.max(y.abs());
+                step = step.max((y - *last).abs());
+                *last = y;
+            }
+        }
+        (loudest, step)
+    }
+
+    /// Switch between settings that sound different. On the way from one to the other the
+    /// output may be neither louder than both ends nor jump further than a tone at those levels
+    /// does by itself.
+    fn assert_switches_are_smooth(extra: &[(&str, f32)], switches: &[(&str, f32, f32)]) {
+        let mut rig = Rig::new(r#""sheen_bypass": {"bool": true}"#);
+        let transparent = [
+            ("comp_model", 3.0),
+            ("comp_bypass", 0.0),
+            ("comp_fet_input", 0.0),
+            ("comp_fet_output", 0.0),
+            ("pultec_bypass", 0.0),
+            ("pultec_tube_drive", 0.0),
+            ("transformer_bypass", 0.0),
+            ("transformer_input_drive", 0.0),
+            ("transformer_input_saturation", 0.0),
+            ("transformer_output_drive", 0.0),
+            ("transformer_output_saturation", 0.0),
+            ("transformer_low_response", 0.0),
+            ("transformer_high_response", 0.0),
+            ("transformer_compression", 0.0),
+        ];
+        for &(id, value) in transparent.iter().chain(extra) {
+            rig.set(id, value);
+        }
+        let mut last = 0.0;
+        peak_and_step(&mut rig, 400, &mut last);
+        let mut before = peak_and_step(&mut rig, 8, &mut last);
+        // Three rounds, so that the switches land at different points of the tone's cycle.
+        for round in 0..3 {
+            for &(id, there, back) in switches {
+                for value in [there, back] {
+                    rig.set(id, value);
+                    let during = peak_and_step(&mut rig, 120, &mut last);
+                    let after = peak_and_step(&mut rig, 8, &mut last);
+                    let loudest = before.0.max(after.0);
+                    let step = before.1.max(after.1);
+                    let what = format!("{extra:?}: round {round}, {id} = {value}");
+                    assert!(
+                        during.0 <= loudest * 1.05 + 1e-3,
+                        "{what}: peak {} above {loudest}",
+                        during.0
+                    );
+                    assert!(
+                        during.1 <= step * 1.15 + 1e-3,
+                        "{what}: step {} against {step}",
+                        during.1
+                    );
+                    before = after;
+                }
+            }
+        }
+    }
+
+    /// +20 dB into the FET and -20 dB out of it: about 15 dB of gain reduction.
+    const FET_SQUASH: [(&str, f32); 2] = [("comp_fet_input", 20.0), ("comp_fet_output", -20.0)];
+
+    #[cfg(feature = "buttercomp2")]
+    #[test]
+    fn test_bypassing_a_compressing_fet_is_smooth() {
+        assert_switches_are_smooth(
+            &FET_SQUASH,
+            &[("comp_bypass", 1.0, 0.0), ("global_bypass", 1.0, 0.0)],
+        );
+    }
+
+    #[cfg(feature = "buttercomp2")]
+    #[test]
+    fn test_changing_to_and_from_the_fet_while_compressing_is_smooth() {
+        let mut settings = FET_SQUASH.to_vec();
+        settings.extend([
+            ("comp_vca_thresh", -45.0),
+            ("comp_vca_ratio", 10.0),
+            ("comp_vca_atk", 1.0),
+        ]);
+        assert_switches_are_smooth(&settings, &[("comp_model", 2.0, 3.0)]);
+    }
+
+    #[cfg(all(feature = "pultec", feature = "buttercomp2", feature = "transformer"))]
+    #[test]
+    fn test_bypassing_with_uneven_trims_is_smooth() {
+        for (module, bypass) in [
+            ("comp", "comp_bypass"),
+            ("pultec", "pultec_bypass"),
+            ("transformer", "transformer_bypass"),
+        ] {
+            let (link, trim_out) = (format!("{module}_trim_link"), format!("{module}_trim_out"));
+            assert_switches_are_smooth(
+                &[(&link, 0.0), (&trim_out, 12.0)],
+                &[(bypass, 1.0, 0.0), ("global_bypass", 1.0, 0.0)],
+            );
+        }
+    }
+
+    #[cfg(feature = "pultec")]
+    #[test]
+    fn test_bypassing_linear_phase_pultec_with_uneven_trims_is_smooth() {
+        assert_switches_are_smooth(
+            &[
+                ("pultec_linear_phase", 1.0),
+                ("pultec_trim_link", 0.0),
+                ("pultec_trim_in", 12.0),
+            ],
+            &[("pultec_bypass", 1.0, 0.0), ("global_bypass", 1.0, 0.0)],
+        );
+    }
+
+    #[cfg(feature = "sheen")]
+    #[test]
+    fn test_bypassing_sheen_with_an_uneven_trim_is_smooth() {
+        assert_switches_are_smooth(
+            &[
+                ("sheen_bypass", 0.0),
+                ("sheen_body_bypass", 1.0),
+                ("sheen_presence_bypass", 1.0),
+                ("sheen_air_bypass", 1.0),
+                ("sheen_warmth_bypass", 1.0),
+                ("sheen_width_bypass", 1.0),
+                ("sheen_trim_link", 0.0),
+                ("sheen_trim_out", 12.0),
+            ],
+            &[("sheen_bypass", 1.0, 0.0), ("global_bypass", 1.0, 0.0)],
+        );
+    }
+
+    /// A trim set on a bypassed module must be there in full when the module returns, and a
+    /// switch reversed halfway through its fade must not jump.
+    #[cfg(feature = "pultec")]
+    #[test]
+    fn test_reversing_a_switch_mid_fade_is_smooth() {
+        let mut rig = Rig::new(
+            r#""sheen_bypass": {"bool": true}, "pultec_bypass": {"bool": false},
+                "pultec_trim_link": {"bool": false}, "pultec_trim_out": {"f32": 12.0}"#,
+        );
+        let mut last = 0.0;
+        peak_and_step(&mut rig, 200, &mut last);
+        let settled = peak_and_step(&mut rig, 8, &mut last);
+        for toggle in 0..40 {
+            // One block of 256 samples is only just longer than the fade.
+            rig.set("pultec_bypass", f32::from(u8::from(toggle % 2 == 0)));
+            let during = peak_and_step(&mut rig, 1, &mut last);
+            assert!(
+                during.1 <= settled.1 * 1.15 + 1e-3,
+                "toggle {toggle}: step {} against {}",
+                during.1,
+                settled.1
+            );
+        }
     }
 }

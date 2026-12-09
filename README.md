@@ -180,7 +180,7 @@ That is the default chain; Dynamic EQ is added from the module library. The seve
 
 ## Global Controls
 
-- **Global Bypass** — Bypasses the entire chain (including Sheen). The reported latency (Pultec linear phase, Punch) is held. The saturation oversampler delay is not reported and not held, so toggling bypass moves the signal by a few samples (about 16.5 with default settings, from Sheen; see the [parameter reference](https://fsecada01.github.io/bus_channel_strip/parameters/)).
+- **Global Bypass** — Bypasses the entire chain (including Sheen). The reported latency is held, so toggling bypass does not move the signal in time (see the [parameter reference](https://fsecada01.github.io/bus_channel_strip/parameters/)).
 - **Auto Gain** — RMS-based output compensation (~5 second time constant) that matches the processed and bypassed levels. Sheen is intentionally excluded from this calculation — auto-comp on a polish stage defeats its purpose.
 - **Module Reordering** — Click and drag any reorderable slot's body to a new position. Drop in the **left third** of a target to insert before, the **middle** to swap, the **right third** to insert after. A live cyan bar (insert) or yellow ring (swap) shows the resolved drop intent before you release. Drop on an empty slot to move there. A floating ghost label tracks the cursor showing what you're moving.
 - **Module Trims and Meters** — Every module card has an `IN` and an `OUT` gain fader, each with a level meter, and `LINK` takes the input gain back off after the module so driving it harder does not simply play louder. `LINK` cancels the gain you added; it does not match loudness.

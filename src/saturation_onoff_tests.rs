@@ -5,7 +5,7 @@
 //!
 //! Transformer, Pultec tube, ButterComp2 All-Buttons and Sheen WARMTH run their nonlinearity
 //! inside an `Oversampler`, which delays the signal by `Oversampler::latency_samples()`
-//! (16.5 base-rate samples at 4x, 11 at 2x). Below an off threshold each module used to return
+//! (17 base-rate samples at 4x, 11 at 2x). Below an off threshold each module used to return
 //! the undelayed input, so crossing the threshold spliced two copies of the signal that many
 //! samples apart (a click up to ~full scale, 13x-42x the steady-state step). They now output the
 //! input at the same latency while off (`saturation_xfade`), crossfaded over 1 ms.
@@ -360,7 +360,7 @@ use crate::BusChannelStrip;
 const LOUD_BLOCKS: usize = 20;
 const SKIPPED_BLOCKS: usize = 8;
 const LOUD_HZ: f32 = 440.0;
-const CHECK_SAMPLES: usize = 24; // oversampler latency is 16.5 (4x) / 11 (2x), plus a few
+const CHECK_SAMPLES: usize = 24; // oversampler latency is 17 (4x) / 11 (2x), plus a few
 
 /// Drive `run(plugin, block, stage_on)` through: loud audio with the stage on, a skipped gap
 /// (only the plugin's per-block `end_module_block`, exactly what `process()` does for a
@@ -467,7 +467,7 @@ fn sheen_warmth_skipped_then_off_replays_nothing() {
 #[test]
 fn fed_every_block_is_never_invalidated() {
     let mut plugin = BusChannelStrip::default();
-    let latency = 16.5_f32;
+    let latency = 17.0_f32;
     let w = 2.0 * PI * 440.0 / 44_100.0;
     let total = 40 * BLOCK;
     let x: Vec<f32> = (0..total).map(|n| 0.8 * (w * n as f32).sin()).collect();
@@ -479,7 +479,7 @@ fn fed_every_block_is_never_invalidated() {
         through_buffer(blk, |b| plugin.fet_compressor.process(b));
         plugin.end_module_block(BLOCK);
     }
-    // Stage off: output is the input delayed by 16.5 samples (below the compressor threshold
+    // Stage off: output is the input delayed by 17 samples (below the compressor threshold
     // at 0 dBFS the gain is unity), so it must track a sine delayed by `latency`.
     for (n, &got) in y.iter().enumerate().skip(total - 4 * BLOCK) {
         let want = 0.8 * (w * (n as f32 - latency)).sin();

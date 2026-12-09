@@ -223,7 +223,7 @@ impl SheenModule {
         // out), so `max_block_size = 1` keeps their scratch buffers minimal
         // — same convention as Pultec's tube stage and Transformer's core.
         let os_factor = saturation_os_factor(sample_rate);
-        let make_warmth_os = || Oversampler::new_at_factor(os_factor, 1);
+        let make_warmth_os = || Oversampler::new_saturation(os_factor);
 
         Self {
             sample_rate,
@@ -318,6 +318,7 @@ impl SheenModule {
             // Meter would otherwise freeze at its last reading — same decay
             // rate as the per-sample WARMTH-inactive branch below (issue #22).
             self.warmth_saturation_level *= 0.99;
+            self.process_bypassed(buffer);
             return;
         }
 
@@ -423,10 +424,19 @@ impl SheenModule {
         }
     }
 
-    /// Per-block bookkeeping, called by the host once per processed block whether or not this
-    /// module ran (sheen bypass, global bypass, an unsupported channel layout): a block that fed
-    /// nothing leaves the WARMTH delayed-dry rings stale, so they are not read back when it
-    /// returns. See [`SatDryPath::end_block`].
+    /// Delay `buffer` by the WARMTH stage's latency without processing it, for a bypassed
+    /// Sheen and for global bypass (ADR-0020).
+    pub fn process_bypassed(&mut self, buffer: &mut Buffer) {
+        for (dry, channel) in self.warmth_dry.iter_mut().zip(buffer.as_slice().iter_mut()) {
+            for sample in channel.iter_mut() {
+                *sample = dry.drain(*sample);
+            }
+        }
+    }
+
+    /// Per-block bookkeeping, called by the host once per processed block. A bypassed or absent
+    /// module still feeds its delayed-dry rings through `process_bypassed` (ADR-0020); a block
+    /// that fed nothing leaves them stale, so they are not read back. See [`SatDryPath::end_block`].
     pub fn end_block(&mut self) {
         for d in &mut self.warmth_dry {
             d.end_block();
@@ -767,9 +777,11 @@ mod tests {
         }
         sheen.process(&mut buffer);
 
-        for i in 0..n {
-            assert_eq!(data_l[i], in_l[i], "L drifted at {i} under bypass");
-            assert_eq!(data_r[i], in_r[i], "R drifted at {i} under bypass");
+        // Bit-exact, delayed by the WARMTH stage's latency, which the host is told about.
+        let lat = sheen.warmth_os[0].latency_samples() as usize;
+        for i in lat..n {
+            assert_eq!(data_l[i], in_l[i - lat], "L drifted at {i} under bypass");
+            assert_eq!(data_r[i], in_r[i - lat], "R drifted at {i} under bypass");
         }
     }
 

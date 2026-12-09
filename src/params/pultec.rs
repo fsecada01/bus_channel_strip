@@ -32,7 +32,7 @@ pub struct PultecParams {
     #[id = "pultec_tube_drive"]
     pub pultec_tube_drive: FloatParam,
     /// Linear-phase Pultec (v2.0, #15). Off by default so v1.0 sessions keep
-    /// their zero-latency minimum-phase behaviour on load.
+    /// their minimum-phase behaviour, which adds no latency, on load.
     #[id = "pultec_linear_phase"]
     pub pultec_linear_phase: BoolParam,
 }
