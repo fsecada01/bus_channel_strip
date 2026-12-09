@@ -3,8 +3,8 @@ title: v2.0 Roadmap
 description: '"Stop sounding digital." A perceived-quality release targeting the four artifacts that read as digital — top-octave aliasing, midrange phase smear, lifeless saturation, and overly-precise stereo. ~3-month scope.'
 ---
 
-:::note[Status: v2.0.0-beta.2 is out]
-Every item below is implemented and shipped in the [v2.0.0-beta.2 pre-release](https://github.com/fsecada01/bus_channel_strip/releases/tag/v2.0.0-beta.2), except macOS code signing and notarization, and the ButterComp2 adaptive envelope, which was removed again in beta.2. The signing pipeline is scaffolded and waiting on certificates, so the beta installers are unsigned. See the [changelog](/bus_channel_strip/changelog/) for what shipped.
+:::note[Status: v2.0.0-beta.3 is out]
+Every item below is implemented and shipped in the [v2.0.0-beta.3 pre-release](https://github.com/fsecada01/bus_channel_strip/releases/tag/v2.0.0-beta.3), except macOS code signing and notarization, and the ButterComp2 adaptive envelope, which was removed again in beta.2. The signing pipeline is scaffolded and waiting on certificates, so the beta installers are unsigned. See the [changelog](/bus_channel_strip/changelog/) for what shipped.
 
 Where the delivered version differs from the plan below:
 

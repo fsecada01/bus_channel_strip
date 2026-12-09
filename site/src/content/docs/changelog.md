@@ -7,7 +7,11 @@ For full release notes, binaries, and platform-specific archives, see the [GitHu
 
 ---
 
-## Unreleased
+## v2.0.0-beta.3 — 2026-12-09
+
+:::caution[Pre-release]
+The third public beta of v2.0.0, published as a [GitHub pre-release](https://github.com/fsecada01/bus_channel_strip/releases/tag/v2.0.0-beta.3). No parameter IDs were added or changed since beta.2 (187 in all), so beta.2 sessions load as they were. The plugin now reports 85 samples of latency (1.8 ms at 48 kHz), so a host that compensates delay will shift the track and live monitoring through it gains that much. Renders differ slightly from beta.2 (details below). The installers are unsigned.
+:::
 
 - **Latency is now reported for the saturation stages.** The oversampled stages in Pultec, Transformer, the FET compressor and Sheen delayed the audio without telling the host, so a processed bus blended with a dry copy comb-filtered (first notch near 1.45 kHz at 48 kHz with Sheen alone). The plugin now reports 85 samples below 88.2 kHz and 55 from there up, at all times. Found by a reader of the beta.2 announcement ([#74](https://github.com/fsecada01/bus_channel_strip/issues/74)).
 - **Switching no longer shifts the audio.** Bypassing a module, changing compressor model and global bypass keep the same delay, also with gain staging dialled in. These switches, and global bypass, now crossfade over 5 ms; so does a change to or from the FET compressor, which follows about 50 ms after the click.
